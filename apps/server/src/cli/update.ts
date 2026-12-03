@@ -342,6 +342,8 @@ const versionArgument = Argument.String("version").pipe(
   Argument.optional,
 );
 
+const T4_SELF_UPDATE_DISABLED = true;
+
 export const updateCommand = Command.make("update", {
   ...updateFlags,
   version: versionArgument,
@@ -351,6 +353,12 @@ export const updateCommand = Command.make("update", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      // T4 fork: releases come from upstream's npm package, which would replace this build with T3 Code.
+      if (T4_SELF_UPDATE_DISABLED) {
+        return yield* new CliUpdateError({
+          reason: "T4 Code does not self-update. Rebuild it from source to update.",
+        });
+      }
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel);
       return yield* runUpdate({

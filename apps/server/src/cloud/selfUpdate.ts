@@ -49,8 +49,9 @@ export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
   readonly launcherManaged: boolean;
 }): ServerSelfUpdateCapability | null {
-  if (input.desktopManaged) return "desktop-managed" as const;
-  return input.launcherManaged ? ("boot-service" as const) : null;
+  // T4 fork: never self-update; upstream's release channels would install T3 Code over this build.
+  void input;
+  return null;
 }
 
 export class ServerSelfUpdate extends Context.Service<

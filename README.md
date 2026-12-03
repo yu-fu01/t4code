@@ -8,6 +8,9 @@
 
 <p align="center">The open-source control plane for coding agents.</p>
 
+> [!NOTE]
+> T4 Code is an unofficial personal fork of [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with or endorsed by T3 Tools Inc. It installs and runs alongside T3 Code (separate `~/.t4` data, `t4` CLI, app ID, URL scheme, and default port 3874). T3 Connect, product analytics, and self-update are turned off. Rebrand scripts live in `scripts/rebrand/`.
+
 <p align="center">
   <a href="https://t4code.example/download"><strong>Download</strong></a> ·
   <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
