@@ -47,8 +47,10 @@ import {
   startAgentLiveActivity,
 } from "./agentLiveActivity";
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { mobileSelfHostedSessionManager } from "../cloud/selfHostedAuth";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
+import { SelfHostedPushStream } from "./selfHostedPushStream";
 
 const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
 
@@ -104,13 +106,21 @@ let widgetSnapshotReads = 0;
 let androidDeviceReplayedAt: number | null = null;
 let lastNativePushToken: string | null = null;
 let registeredWithPushToken = false;
+let realtimeStreamConnected = false;
 let nativePushTokenRotations = 0;
 let pushTokenSubscription: { remove: () => void } | null = null;
 let appStateSubscription: { remove: () => void } | null = null;
+const selfHostedPushStream = new SelfHostedPushStream();
 
 export type AgentAwarenessRegistrationStatus = "unknown" | "pending" | "registered" | "failed";
 let registrationStatus: AgentAwarenessRegistrationStatus = "unknown";
 const registrationStatusListeners = new Set<() => void>();
+
+function notifyRegistrationStatusListeners(): void {
+  for (const listener of registrationStatusListeners) {
+    listener();
+  }
+}
 
 function setRegistrationStatus(
   next: AgentAwarenessRegistrationStatus,
@@ -121,9 +131,20 @@ function setRegistrationStatus(
   }
   registrationStatus = next;
   registeredWithPushToken = withPushToken;
-  for (const listener of registrationStatusListeners) {
-    listener();
+  notifyRegistrationStatusListeners();
+}
+
+function setRealtimeStreamConnected(next: boolean): void {
+  if (realtimeStreamConnected === next) {
+    return;
   }
+  realtimeStreamConnected = next;
+  notifyRegistrationStatusListeners();
+}
+
+function nativeUserIdForIdentity(identity: string): string {
+  const separatorIndex = identity.lastIndexOf("::");
+  return separatorIndex >= 0 ? identity.slice(separatorIndex + 2) : identity;
 }
 
 export function getAgentAwarenessRegistrationStatus(): AgentAwarenessRegistrationStatus {
@@ -131,9 +152,19 @@ export function getAgentAwarenessRegistrationStatus(): AgentAwarenessRegistratio
 }
 
 // Live Activities use their own push tokens, so device registration alone does not mean
-// the relay can deliver notifications.
+// the relay can deliver notifications unless either a native push token or the self-hosted
+// real-time notification stream is active.
 export function agentAwarenessNotificationsReady(): boolean {
-  return registrationStatus === "registered" && registeredWithPushToken;
+  return (
+    registrationStatus === "registered" && (registeredWithPushToken || realtimeStreamConnected)
+  );
+}
+
+export function waitForAgentAwarenessPushChannel(timeoutMs = 4_000): Promise<boolean> {
+  if (registeredWithPushToken || realtimeStreamConnected) {
+    return Promise.resolve(true);
+  }
+  return selfHostedPushStream.waitUntilConnected(timeoutMs);
 }
 
 export function subscribeAgentAwarenessRegistrationStatus(listener: () => void): () => void {
@@ -218,6 +249,7 @@ export function setAgentAwarenessRelayTokenProvider(
   relayTokenProvider = provider;
   relayTokenProviderIdentity = provider ? (identity ?? null) : null;
   if (!provider) {
+    selfHostedPushStream.stop();
     clearAndroidAgentNotifications();
     pushTokenSubscription?.remove();
     pushTokenSubscription = null;
@@ -253,6 +285,7 @@ export function setAgentAwarenessRelayTokenProvider(
 
 // Provider remounts retain a valid relay registration; teardown must preserve it and lock-screen activities.
 export function releaseAgentAwarenessRelayTokenProvider(): void {
+  selfHostedPushStream.stop();
   relayTokenProvider = null;
   relayTokenProviderIdentity = null;
   deviceRegistrationGeneration++;
@@ -731,9 +764,18 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
   if (relayTokenProvider && relayTokenProviderIdentity) {
     configureAndroidAgentNotifications(
       deviceId,
-      relayTokenProviderIdentity,
+      nativeUserIdForIdentity(relayTokenProviderIdentity),
       preferences.liveActivitiesEnabled !== false,
     );
+    const activeSelfHostedRelayUrl = mobileSelfHostedSessionManager.getActiveServerUrl();
+    if (activeSelfHostedRelayUrl) {
+      selfHostedPushStream.start({
+        relayUrl: activeSelfHostedRelayUrl,
+        deviceId,
+        getToken: relayTokenProvider,
+        onConnectedChange: setRealtimeStreamConnected,
+      });
+    }
   }
   const pushTokenRegistration = yield* nativePushTokenRegistration(input?.observedPushToken);
   const bundleId =
@@ -795,6 +837,7 @@ function ensureAppStateListener(): void {
     if (state !== "active") {
       return;
     }
+    selfHostedPushStream.reconnectNow();
     enqueueDeviceRegistration({}, "device registration after app foreground failed");
     runRegistrationInBackground(
       refreshActiveLiveActivityRemoteRegistration(),
@@ -876,6 +919,7 @@ export function updateAgentAwarenessRegistrationPreferences(
 }
 
 export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
+  selfHostedPushStream.stop();
   pushTokenSubscription?.remove();
   pushTokenSubscription = null;
   appStateSubscription?.remove();
@@ -891,6 +935,7 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   pendingDeviceRegistration = null;
   registrationStatus = "unknown";
   registeredWithPushToken = false;
+  realtimeStreamConnected = false;
   androidDeviceReplayedAt = null;
   lastNativePushToken = null;
   nativePushTokenRotations = 0;

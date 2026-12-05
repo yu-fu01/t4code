@@ -11,6 +11,10 @@ import {
   RelayEnvironmentStatusScope,
   RelayJwtSubjectTokenType,
   RelayMobileRegistrationScope,
+  type RelayAgentActivityPublishProofPayload,
+  type RelayAgentActivityPublishRequest,
+  type RelayClientDeviceRecord,
+  type RelayDeviceRegistrationRequest,
   type RelayEnvironmentHealthResponse,
   type RelayEnvironmentHealthResponseProofPayload,
   type RelayEnvironmentLinkProofPayload,
@@ -23,6 +27,7 @@ import {
 import { verifyDpopProof } from "@t3tools/shared/dpop";
 import {
   normalizeRelayIssuer,
+  RELAY_ACTIVITY_PUBLISH_TYP,
   RELAY_HEALTH_REQUEST_TYP,
   RELAY_HEALTH_RESPONSE_TYP,
   RELAY_LINK_PROOF_TYP,
@@ -31,7 +36,14 @@ import {
 } from "@t3tools/shared/relayJwt";
 import { normalizeSelfHostedRelayUrl } from "@t3tools/shared/relayUrl";
 import { renderAdminUiHtml } from "./adminUi.ts";
+import {
+  deliverAgentActivityToDevice,
+  publishAndDispatchAgentActivity,
+  readUserAgentActivityAggregate,
+} from "./agentActivity.ts";
 import type { RelayServerConfig } from "./config.ts";
+import { createFcmSender } from "./fcm.ts";
+import { MobilePushHub } from "./mobilePushHub.ts";
 import {
   type DpopAccessTokenClaims,
   getOrCreateRelayKeyPair,
@@ -66,6 +78,7 @@ export interface RunningRelayServer {
   readonly keyPair: RelayKeyPair;
   readonly tunnelHub: TunnelHub;
   readonly presenceHub: PresenceHub;
+  readonly mobilePushHub: MobilePushHub;
   readonly start: () => Promise<{
     readonly host: string;
     readonly port: number;
@@ -279,6 +292,8 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
   };
 
   const presenceHub = new PresenceHub();
+  const mobilePushHub = new MobilePushHub();
+  const fcmSender = createFcmSender(config.fcmServiceAccount);
   const loginLimiter = new SlidingWindowRateLimiter({
     maxAttempts: 10,
     windowMs: 5 * 60 * 1000,
@@ -1277,7 +1292,171 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
         );
         return;
       }
-      sendJson(res, 200, { devices: [] }, config.corsOrigin);
+      const isV1 = pathname === "/v1/client/devices";
+      const devices: Array<RelayClientDeviceRecord> = db
+        .listMobileDevicesByUser(auth.user.id)
+        .filter((device) => !isV1 || (device.platform === "ios" && device.iosMajorVersion !== null))
+        .map((device) => ({
+          deviceId: device.deviceId,
+          label: device.label,
+          platform: device.platform,
+          iosMajorVersion: device.iosMajorVersion,
+          androidApiLevel: device.androidApiLevel,
+          appVersion: device.appVersion,
+          notifications: {
+            enabled: device.preferences.notificationsEnabled,
+            notifyOnApproval: device.preferences.notifyOnApproval,
+            notifyOnInput: device.preferences.notifyOnInput,
+            notifyOnCompletion: device.preferences.notifyOnCompletion,
+            notifyOnFailure: device.preferences.notifyOnFailure,
+          },
+          liveActivities: {
+            enabled: device.preferences.liveActivitiesEnabled,
+          },
+          updatedAt: device.updatedAt,
+        }));
+      sendJson(res, 200, { devices }, config.corsOrigin);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/v1/mobile/devices") {
+      const auth = authenticateDpopClient(
+        req,
+        `${baseUrl}${pathname}`,
+        RelayMobileRegistrationScope,
+      );
+      if (!auth.ok) {
+        sendJson(
+          res,
+          auth.reason === "not_authorized" ? 403 : 401,
+          { code: "auth_invalid", reason: auth.reason, traceId },
+          config.corsOrigin,
+        );
+        return;
+      }
+      const body = await readJsonBody<Partial<RelayDeviceRegistrationRequest>>(req);
+      const deviceId = typeof body?.deviceId === "string" ? body.deviceId.trim() : "";
+      const label = typeof body?.label === "string" ? body.label.trim() : "";
+      const platform =
+        body?.platform === "ios" || body?.platform === "android" ? body.platform : null;
+      if (!deviceId || !label || !platform || !body?.preferences) {
+        sendJson(
+          res,
+          400,
+          {
+            code: "invalid_request",
+            message: "Invalid mobile device registration payload.",
+            traceId,
+          },
+          config.corsOrigin,
+        );
+        return;
+      }
+      const nowMs = Date.now();
+      const stored = db.upsertMobileDevice({
+        userId: auth.user.id,
+        deviceId,
+        label,
+        platform,
+        iosMajorVersion: typeof body.iosMajorVersion === "number" ? body.iosMajorVersion : null,
+        androidApiLevel: typeof body.androidApiLevel === "number" ? body.androidApiLevel : null,
+        appVersion: typeof body.appVersion === "string" ? body.appVersion.trim() || null : null,
+        bundleId: typeof body.bundleId === "string" ? body.bundleId.trim() || null : null,
+        apsEnvironment:
+          body.apsEnvironment === "sandbox" || body.apsEnvironment === "production"
+            ? body.apsEnvironment
+            : null,
+        pushToken: typeof body.pushToken === "string" ? body.pushToken.trim() || null : null,
+        pushToStartToken:
+          typeof body.pushToStartToken === "string" ? body.pushToStartToken.trim() || null : null,
+        preferences: {
+          liveActivitiesEnabled: Boolean(body.preferences.liveActivitiesEnabled),
+          notificationsEnabled: Boolean(body.preferences.notificationsEnabled),
+          notifyOnApproval: Boolean(body.preferences.notifyOnApproval),
+          notifyOnInput: Boolean(body.preferences.notifyOnInput),
+          notifyOnCompletion: Boolean(body.preferences.notifyOnCompletion),
+          notifyOnFailure: Boolean(body.preferences.notifyOnFailure),
+        },
+        nowIso: new Date(nowMs).toISOString(),
+      });
+      if (platform === "android") {
+        const aggregate = readUserAgentActivityAggregate(db, auth.user.id, nowMs);
+        if (aggregate !== null) {
+          void deliverAgentActivityToDevice({
+            db,
+            pushHub: mobilePushHub,
+            fcmSender,
+            device: stored,
+            aggregate,
+            publishedState: null,
+            replay: true,
+            nowMs,
+          }).catch(() => {});
+        }
+      }
+      sendJson(res, 200, { ok: true }, config.corsOrigin);
+      return;
+    }
+
+    const mobileDeviceDeleteMatch =
+      method === "DELETE" ? /^\/v1\/mobile\/devices\/([^/]+)$/u.exec(pathname) : null;
+    if (mobileDeviceDeleteMatch?.[1]) {
+      const auth = authenticateDpopClient(
+        req,
+        `${baseUrl}${pathname}`,
+        RelayMobileRegistrationScope,
+      );
+      if (!auth.ok) {
+        sendJson(
+          res,
+          auth.reason === "not_authorized" ? 403 : 401,
+          { code: "auth_invalid", reason: auth.reason, traceId },
+          config.corsOrigin,
+        );
+        return;
+      }
+      const deviceId = decodeURIComponent(mobileDeviceDeleteMatch[1]);
+      db.deleteMobileDevice(auth.user.id, deviceId);
+      sendJson(res, 200, { ok: true }, config.corsOrigin);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/v1/mobile/live-activities") {
+      const auth = authenticateDpopClient(
+        req,
+        `${baseUrl}${pathname}`,
+        RelayMobileRegistrationScope,
+      );
+      if (!auth.ok) {
+        sendJson(
+          res,
+          auth.reason === "not_authorized" ? 403 : 401,
+          { code: "auth_invalid", reason: auth.reason, traceId },
+          config.corsOrigin,
+        );
+        return;
+      }
+      sendJson(res, 200, { ok: true }, config.corsOrigin);
+      return;
+    }
+
+    if (method === "GET" && pathname === "/v1/mobile/agent-activity") {
+      const auth = authenticateDpopClient(
+        req,
+        `${baseUrl}${pathname}`,
+        RelayMobileRegistrationScope,
+      );
+      if (!auth.ok) {
+        sendJson(
+          res,
+          auth.reason === "not_authorized" ? 403 : 401,
+          { code: "auth_invalid", reason: auth.reason, traceId },
+          config.corsOrigin,
+        );
+        return;
+      }
+      const aggregate = readUserAgentActivityAggregate(db, auth.user.id);
+      sendJson(res, 200, { aggregate }, config.corsOrigin);
       return;
     }
 
@@ -2089,8 +2268,49 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
         return;
       }
 
-      if (/^threads\/[^/]+\/agent-activity$/u.test(subpath)) {
-        sendJson(res, 200, { ok: true, deliveries: [] }, config.corsOrigin);
+      const activityMatch = /^threads\/([^/]+)\/agent-activity$/u.exec(subpath);
+      if (activityMatch?.[1]) {
+        const threadId = decodeURIComponent(activityMatch[1]);
+        const body = await readJsonBody<Partial<RelayAgentActivityPublishRequest>>(req);
+        if (!body || typeof body.proof !== "string" || !body.proof.trim()) {
+          sendJson(
+            res,
+            400,
+            { code: "invalid_request", message: "Missing agent activity proof.", traceId },
+            config.corsOrigin,
+          );
+          return;
+        }
+        const verified = verifyEdDsaJwtWithPem<RelayAgentActivityPublishProofPayload>(
+          env.environmentPublicKey,
+          body.proof,
+          RELAY_ACTIVITY_PUBLISH_TYP,
+        );
+        if (
+          !verified ||
+          verified.environmentId !== env.environmentId ||
+          verified.threadId !== threadId
+        ) {
+          sendJson(
+            res,
+            401,
+            { code: "auth_invalid", reason: "invalid_proof", traceId },
+            config.corsOrigin,
+          );
+          return;
+        }
+        const deliveries = await publishAndDispatchAgentActivity({
+          db,
+          pushHub: mobilePushHub,
+          fcmSender,
+          webhookUrl: config.notificationWebhookUrl,
+          webhookSecret: config.notificationWebhookSecret,
+          userId: env.userId,
+          environmentId: env.environmentId,
+          threadId,
+          state: body.state ?? null,
+        });
+        sendJson(res, 200, { ok: true, deliveries }, config.corsOrigin);
         return;
       }
     }
@@ -2145,6 +2365,115 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
       return;
     }
 
+    // 1b. Real-time mobile notification stream (works with zero Firebase/APNs setup)
+    if (pathname === "/v1/mobile/events") {
+      const headerToken = parseBearerToken(req) ?? reqUrl.searchParams.get("token")?.trim() ?? null;
+      const queryDeviceId = reqUrl.searchParams.get("deviceId")?.trim() || "";
+      wsServer.handleUpgrade(req, socket, head, (ws) => {
+        let authenticated = false;
+        let authTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const completeAuth = (token: string, deviceId: string) => {
+          if (authenticated) return;
+          const claims = verifyEdDsaJwt<UserAccessTokenClaims>(
+            keyPair.publicKey,
+            token,
+            USER_JWT_TYP,
+          );
+          const user = claims?.sub ? db.findUserById(claims.sub) : null;
+          if (!user || user.disabled || !deviceId) {
+            try {
+              ws.close(4401, "Unauthorized");
+            } catch {
+              // Ignore close errors.
+            }
+            return;
+          }
+          authenticated = true;
+          if (authTimer) {
+            clearTimeout(authTimer);
+            authTimer = null;
+          }
+          mobilePushHub.attach(user.id, deviceId, ws);
+          try {
+            ws.send(
+              JSON.stringify({
+                type: "ready",
+                userId: user.id,
+                deviceId,
+                fcmEnabled: fcmSender.enabled,
+              }),
+            );
+          } catch {
+            return;
+          }
+          const device = db.getMobileDevice(user.id, deviceId);
+          if (device) {
+            const nowMs = Date.now();
+            const aggregate = readUserAgentActivityAggregate(db, user.id, nowMs);
+            if (aggregate !== null) {
+              void deliverAgentActivityToDevice({
+                db,
+                pushHub: mobilePushHub,
+                fcmSender,
+                device,
+                aggregate,
+                publishedState: null,
+                replay: true,
+                nowMs,
+              }).catch(() => {});
+            }
+          }
+        };
+
+        if (headerToken && queryDeviceId) {
+          completeAuth(headerToken, queryDeviceId);
+          return;
+        }
+
+        authTimer = setTimeout(() => {
+          if (!authenticated) {
+            try {
+              ws.close(4401, "Authentication timeout");
+            } catch {
+              // Ignore close errors.
+            }
+          }
+        }, 10_000);
+        authTimer.unref?.();
+
+        ws.on("message", (raw) => {
+          if (authenticated) return;
+          try {
+            const parsed = JSON.parse(String(raw)) as {
+              type?: unknown;
+              token?: unknown;
+              deviceId?: unknown;
+            };
+            if (
+              parsed.type === "auth" &&
+              typeof parsed.token === "string" &&
+              parsed.token.trim().length > 0
+            ) {
+              const resolvedDeviceId =
+                (typeof parsed.deviceId === "string" ? parsed.deviceId.trim() : "") ||
+                queryDeviceId;
+              completeAuth(parsed.token.trim(), resolvedDeviceId);
+            }
+          } catch {
+            // Ignore malformed auth frames until timeout.
+          }
+        });
+        ws.on("close", () => {
+          if (authTimer) {
+            clearTimeout(authTimer);
+            authTimer = null;
+          }
+        });
+      });
+      return;
+    }
+
     // 2. Client WebSocket connection proxied to /e/:environmentId/*
     const proxyTarget = extractProxyTarget(pathname);
     if (proxyTarget) {
@@ -2182,6 +2511,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     keyPair,
     tunnelHub,
     presenceHub,
+    mobilePushHub,
     start: () =>
       new Promise((resolve, reject) => {
         server.once("error", reject);
@@ -2200,6 +2530,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     stop: async () => {
       tunnelHub.closeAll();
       presenceHub.closeAll();
+      mobilePushHub.closeAll();
       await new Promise<void>((resolve) => {
         wsServer.close(() => {
           server.closeAllConnections();

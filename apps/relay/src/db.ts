@@ -2,7 +2,39 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
-import type { SelfHostedRelayRole, SelfHostedRelayUser } from "@t3tools/contracts/relay";
+import type {
+  RelayAgentAwarenessPlatform,
+  RelayAgentAwarenessPreferences,
+  RelayApnsEnvironment,
+  SelfHostedRelayRole,
+  SelfHostedRelayUser,
+} from "@t3tools/contracts/relay";
+
+export interface StoredMobileDevice {
+  readonly userId: string;
+  readonly deviceId: string;
+  readonly label: string;
+  readonly platform: RelayAgentAwarenessPlatform;
+  readonly iosMajorVersion: number | null;
+  readonly androidApiLevel: number | null;
+  readonly appVersion: string | null;
+  readonly bundleId: string | null;
+  readonly apsEnvironment: RelayApnsEnvironment | null;
+  readonly pushToken: string | null;
+  readonly pushToStartToken: string | null;
+  readonly preferences: RelayAgentAwarenessPreferences;
+  readonly lastAggregateJson: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface StoredAgentActivityRow {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly userId: string;
+  readonly stateJson: string;
+  readonly updatedAt: string;
+}
 
 export interface StoredUser extends SelfHostedRelayUser {
   readonly passwordHash: string;
@@ -121,6 +153,38 @@ export class RelayDatabase {
         expires_at TEXT NOT NULL,
         used_at TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS mobile_devices (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        ios_major_version INTEGER,
+        android_api_level INTEGER,
+        app_version TEXT,
+        bundle_id TEXT,
+        aps_environment TEXT,
+        push_token TEXT,
+        push_to_start_token TEXT,
+        preferences_json TEXT NOT NULL,
+        last_aggregate_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, device_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_mobile_devices_user_id ON mobile_devices(user_id);
+
+      CREATE TABLE IF NOT EXISTS agent_activity_rows (
+        environment_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        state_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (environment_id, thread_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_agent_activity_rows_user_id ON agent_activity_rows(user_id);
     `);
   }
 
@@ -536,6 +600,7 @@ export class RelayDatabase {
   }
 
   deleteEnvironment(environmentId: string, userId: string): boolean {
+    this.deleteAgentActivityRowsByEnvironment(environmentId);
     const result = this.db
       .prepare("DELETE FROM environments WHERE environment_id = ? AND user_id = ?")
       .run(environmentId, userId);
@@ -543,10 +608,226 @@ export class RelayDatabase {
   }
 
   deleteEnvironmentById(environmentId: string): boolean {
+    this.deleteAgentActivityRowsByEnvironment(environmentId);
     const result = this.db
       .prepare("DELETE FROM environments WHERE environment_id = ?")
       .run(environmentId);
     return Number(result.changes) > 0;
+  }
+
+  upsertMobileDevice(input: {
+    readonly userId: string;
+    readonly deviceId: string;
+    readonly label: string;
+    readonly platform: RelayAgentAwarenessPlatform;
+    readonly iosMajorVersion: number | null;
+    readonly androidApiLevel: number | null;
+    readonly appVersion: string | null;
+    readonly bundleId: string | null;
+    readonly apsEnvironment: RelayApnsEnvironment | null;
+    readonly pushToken: string | null;
+    readonly pushToStartToken: string | null;
+    readonly preferences: RelayAgentAwarenessPreferences;
+    readonly nowIso: string;
+  }): StoredMobileDevice {
+    const existing = this.getMobileDevice(input.userId, input.deviceId);
+    const createdAt = existing?.createdAt ?? input.nowIso;
+    const effectivePushToken = input.pushToken ?? existing?.pushToken ?? null;
+    const effectivePushToStartToken = input.pushToStartToken ?? existing?.pushToStartToken ?? null;
+    this.db
+      .prepare(
+        `INSERT INTO mobile_devices (
+          user_id, device_id, label, platform, ios_major_version, android_api_level,
+          app_version, bundle_id, aps_environment, push_token, push_to_start_token,
+          preferences_json, last_aggregate_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, device_id) DO UPDATE SET
+          label = excluded.label,
+          platform = excluded.platform,
+          ios_major_version = excluded.ios_major_version,
+          android_api_level = excluded.android_api_level,
+          app_version = excluded.app_version,
+          bundle_id = excluded.bundle_id,
+          aps_environment = excluded.aps_environment,
+          push_token = excluded.push_token,
+          push_to_start_token = excluded.push_to_start_token,
+          preferences_json = excluded.preferences_json,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        input.userId,
+        input.deviceId,
+        input.label,
+        input.platform,
+        input.iosMajorVersion,
+        input.androidApiLevel,
+        input.appVersion,
+        input.bundleId,
+        input.apsEnvironment,
+        effectivePushToken,
+        effectivePushToStartToken,
+        JSON.stringify(input.preferences),
+        existing?.lastAggregateJson ?? null,
+        createdAt,
+        input.nowIso,
+      );
+    return {
+      userId: input.userId,
+      deviceId: input.deviceId,
+      label: input.label,
+      platform: input.platform,
+      iosMajorVersion: input.iosMajorVersion,
+      androidApiLevel: input.androidApiLevel,
+      appVersion: input.appVersion,
+      bundleId: input.bundleId,
+      apsEnvironment: input.apsEnvironment,
+      pushToken: effectivePushToken,
+      pushToStartToken: effectivePushToStartToken,
+      preferences: input.preferences,
+      lastAggregateJson: existing?.lastAggregateJson ?? null,
+      createdAt,
+      updatedAt: input.nowIso,
+    };
+  }
+
+  getMobileDevice(userId: string, deviceId: string): StoredMobileDevice | null {
+    const row = this.db
+      .prepare("SELECT * FROM mobile_devices WHERE user_id = ? AND device_id = ?")
+      .get(userId, deviceId) as Record<string, unknown> | undefined;
+    return row ? this.mapMobileDeviceRow(row) : null;
+  }
+
+  listMobileDevicesByUser(userId: string): ReadonlyArray<StoredMobileDevice> {
+    const rows = this.db
+      .prepare("SELECT * FROM mobile_devices WHERE user_id = ? ORDER BY updated_at DESC")
+      .all(userId) as Array<Record<string, unknown>>;
+    return rows.map((row) => this.mapMobileDeviceRow(row));
+  }
+
+  deleteMobileDevice(userId: string, deviceId: string): boolean {
+    const result = this.db
+      .prepare("DELETE FROM mobile_devices WHERE user_id = ? AND device_id = ?")
+      .run(userId, deviceId);
+    return Number(result.changes) > 0;
+  }
+
+  updateMobileDeviceLastAggregate(
+    userId: string,
+    deviceId: string,
+    aggregateJson: string | null,
+  ): void {
+    this.db
+      .prepare(
+        "UPDATE mobile_devices SET last_aggregate_json = ? WHERE user_id = ? AND device_id = ?",
+      )
+      .run(aggregateJson, userId, deviceId);
+  }
+
+  clearMobileDevicePushToken(userId: string, deviceId: string): void {
+    this.db
+      .prepare("UPDATE mobile_devices SET push_token = NULL WHERE user_id = ? AND device_id = ?")
+      .run(userId, deviceId);
+  }
+
+  upsertAgentActivityRow(row: StoredAgentActivityRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO agent_activity_rows (environment_id, thread_id, user_id, state_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(environment_id, thread_id) DO UPDATE SET
+           user_id = excluded.user_id,
+           state_json = excluded.state_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(row.environmentId, row.threadId, row.userId, row.stateJson, row.updatedAt);
+  }
+
+  deleteAgentActivityRow(environmentId: string, threadId: string): void {
+    this.db
+      .prepare("DELETE FROM agent_activity_rows WHERE environment_id = ? AND thread_id = ?")
+      .run(environmentId, threadId);
+  }
+
+  deleteAgentActivityRowsByEnvironment(environmentId: string): void {
+    this.db.prepare("DELETE FROM agent_activity_rows WHERE environment_id = ?").run(environmentId);
+  }
+
+  listAgentActivityRowsByUser(userId: string): ReadonlyArray<StoredAgentActivityRow> {
+    const rows = this.db
+      .prepare(
+        "SELECT environment_id, thread_id, user_id, state_json, updated_at FROM agent_activity_rows WHERE user_id = ? ORDER BY updated_at DESC",
+      )
+      .all(userId) as Array<{
+      environment_id: string;
+      thread_id: string;
+      user_id: string;
+      state_json: string;
+      updated_at: string;
+    }>;
+    return rows.map((row) => ({
+      environmentId: row.environment_id,
+      threadId: row.thread_id,
+      userId: row.user_id,
+      stateJson: row.state_json,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  private mapMobileDeviceRow(row: Record<string, unknown>): StoredMobileDevice {
+    const defaultPrefs: RelayAgentAwarenessPreferences = {
+      liveActivitiesEnabled: true,
+      notificationsEnabled: true,
+      notifyOnApproval: true,
+      notifyOnInput: true,
+      notifyOnCompletion: true,
+      notifyOnFailure: true,
+    };
+    let preferences = defaultPrefs;
+    if (typeof row.preferences_json === "string") {
+      try {
+        preferences = {
+          ...defaultPrefs,
+          ...(JSON.parse(row.preferences_json) as Partial<RelayAgentAwarenessPreferences>),
+        };
+      } catch {
+        preferences = defaultPrefs;
+      }
+    }
+    return {
+      userId: String(row.user_id),
+      deviceId: String(row.device_id),
+      label: String(row.label),
+      platform: row.platform === "ios" ? "ios" : "android",
+      iosMajorVersion:
+        row.ios_major_version === null || row.ios_major_version === undefined
+          ? null
+          : Number(row.ios_major_version),
+      androidApiLevel:
+        row.android_api_level === null || row.android_api_level === undefined
+          ? null
+          : Number(row.android_api_level),
+      appVersion:
+        row.app_version === null || row.app_version === undefined ? null : String(row.app_version),
+      bundleId:
+        row.bundle_id === null || row.bundle_id === undefined ? null : String(row.bundle_id),
+      apsEnvironment:
+        row.aps_environment === "sandbox" || row.aps_environment === "production"
+          ? row.aps_environment
+          : null,
+      pushToken:
+        row.push_token === null || row.push_token === undefined ? null : String(row.push_token),
+      pushToStartToken:
+        row.push_to_start_token === null || row.push_to_start_token === undefined
+          ? null
+          : String(row.push_to_start_token),
+      preferences,
+      lastAggregateJson:
+        row.last_aggregate_json === null || row.last_aggregate_json === undefined
+          ? null
+          : String(row.last_aggregate_json),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
   }
 
   private mapUserRow(row: {

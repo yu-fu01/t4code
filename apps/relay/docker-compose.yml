@@ -19,6 +19,12 @@ services:
       T4_RELAY_ADMIN_PASSWORD: "${T4_RELAY_ADMIN_PASSWORD:-}"
       # Keep "closed" on public servers; create additional users via CLI or admin UI
       T4_RELAY_REGISTRATION_MODE: "${T4_RELAY_REGISTRATION_MODE:-closed}"
+      # Optional: Firebase service account JSON (inline or mounted file) for offline Android FCM push
+      T4_RELAY_FCM_SERVICE_ACCOUNT_JSON: "${T4_RELAY_FCM_SERVICE_ACCOUNT_JSON:-}"
+      T4_RELAY_FCM_SERVICE_ACCOUNT_FILE: "${T4_RELAY_FCM_SERVICE_ACCOUNT_FILE:-}"
+      # Optional: webhook URL to forward agent alerts (e.g. ntfy / Gotify / custom endpoint)
+      T4_RELAY_NOTIFICATION_WEBHOOK_URL: "${T4_RELAY_NOTIFICATION_WEBHOOK_URL:-}"
+      T4_RELAY_NOTIFICATION_WEBHOOK_SECRET: "${T4_RELAY_NOTIFICATION_WEBHOOK_SECRET:-}"
     volumes:
       - t4_relay_data:/data
 

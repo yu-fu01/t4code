@@ -8,6 +8,7 @@ import {
   RelayEnvironmentConnectScope,
   RelayEnvironmentStatusScope,
   RelayJwtSubjectTokenType,
+  RelayMobileRegistrationScope,
 } from "@t3tools/contracts/relay";
 import {
   computeDpopAccessTokenHash,
@@ -15,6 +16,7 @@ import {
   type DpopPublicJwk,
 } from "@t3tools/shared/dpop";
 import {
+  RELAY_ACTIVITY_PUBLISH_TYP,
   RELAY_HEALTH_RESPONSE_TYP,
   RELAY_LINK_PROOF_TYP,
   RELAY_MINT_RESPONSE_TYP,
@@ -686,5 +688,288 @@ describe("t4-relay self-hosted server", () => {
       headers: { authorization: `Bearer ${adminLogin.accessToken}` },
     });
     expect(revokeRes.status).toBe(200);
+  });
+
+  it("registers mobile devices, aggregates agent activity, and delivers real-time push events without Firebase", async () => {
+    const relay = createRelayServer(
+      loadRelayServerConfig({
+        T4_RELAY_HOST: "127.0.0.1",
+        T4_RELAY_PORT: "0",
+        T4_RELAY_DB_PATH: ":memory:",
+        T4_RELAY_ADMIN_USER: "alice",
+        T4_RELAY_ADMIN_PASSWORD: "alice-password-123",
+      }),
+    );
+    servers.push(relay);
+    const { url: baseUrl } = await relay.start();
+
+    const loginRes = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "alice", password: "alice-password-123" }),
+    });
+    expect(loginRes.status).toBe(200);
+    const login = (await loginRes.json()) as {
+      user: { id: string };
+      accessToken: string;
+    };
+
+    // 1. Exchange DPoP token with mobile registration scope and register an Android device (no FCM token)
+    const dpop = makeTestDpopSigner();
+    const dpopUrl = `${baseUrl}/v1/client/dpop-token`;
+    const dpopRes = await fetch(dpopUrl, {
+      method: "POST",
+      headers: {
+        dpop: dpop.signProof("POST", dpopUrl),
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        grant_type: RelayDpopTokenExchangeGrantType,
+        subject_token: login.accessToken,
+        subject_token_type: RelayJwtSubjectTokenType,
+        requested_token_type: RelayAccessTokenType,
+        scope: RelayMobileRegistrationScope,
+      }).toString(),
+    });
+    expect(dpopRes.status).toBe(200);
+    const { access_token: dpopToken } = (await dpopRes.json()) as { access_token: string };
+
+    const deviceId = "dev-android-01";
+    const registerUrl = `${baseUrl}/v1/mobile/devices`;
+    const registerRes = await fetch(registerUrl, {
+      method: "POST",
+      headers: {
+        authorization: `DPoP ${dpopToken}`,
+        dpop: dpop.signProof("POST", registerUrl, dpopToken),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId,
+        label: "Pixel 9",
+        platform: "android",
+        androidApiLevel: 35,
+        appVersion: "2.4.0.2",
+        bundleId: "com.example.t4code",
+        preferences: {
+          liveActivitiesEnabled: true,
+          notificationsEnabled: true,
+          notifyOnApproval: true,
+          notifyOnInput: true,
+          notifyOnCompletion: true,
+          notifyOnFailure: true,
+        },
+      }),
+    });
+    expect(registerRes.status).toBe(200);
+    expect(await registerRes.json()).toEqual({ ok: true });
+
+    // Verify /v2/client/devices lists the registered Android device
+    const listDevicesRes = await fetch(`${baseUrl}/v2/client/devices`, {
+      headers: { authorization: `Bearer ${login.accessToken}` },
+    });
+    expect(listDevicesRes.status).toBe(200);
+    const listedDevices = (await listDevicesRes.json()) as {
+      devices: Array<{ deviceId: string; platform: string; notifications: { enabled: boolean } }>;
+    };
+    expect(listedDevices.devices).toHaveLength(1);
+    expect(listedDevices.devices[0]?.deviceId).toBe(deviceId);
+    expect(listedDevices.devices[0]?.notifications.enabled).toBe(true);
+
+    // 2. Connect real-time mobile notification WebSocket (/v1/mobile/events)
+    const wsUrl = `${baseUrl.replace(/^http/u, "ws")}/v1/mobile/events?deviceId=${deviceId}`;
+    const mobileWs = new NodeWS.WebSocket(wsUrl);
+    const receivedMessages: Array<Record<string, unknown>> = [];
+    const messageWaiters: Array<(msg: Record<string, unknown>) => void> = [];
+    mobileWs.on("message", (raw) => {
+      const parsed = JSON.parse(String(raw)) as Record<string, unknown>;
+      const waiter = messageWaiters.shift();
+      if (waiter) {
+        waiter(parsed);
+      } else {
+        receivedMessages.push(parsed);
+      }
+    });
+    const nextMessage = (): Promise<Record<string, unknown>> =>
+      new Promise((resolve) => {
+        const queued = receivedMessages.shift();
+        if (queued) {
+          resolve(queued);
+          return;
+        }
+        messageWaiters.push(resolve);
+      });
+
+    await new Promise<void>((resolve, reject) => {
+      mobileWs.once("open", resolve);
+      mobileWs.once("error", reject);
+    });
+    mobileWs.send(JSON.stringify({ type: "auth", token: login.accessToken, deviceId }));
+    const readyMsg = await nextMessage();
+    expect(readyMsg).toMatchObject({
+      type: "ready",
+      userId: login.user.id,
+      deviceId,
+      fcmEnabled: false,
+    });
+
+    // 3. Link a host environment
+    const challengeRes = await fetch(`${baseUrl}/v1/client/environment-link-challenges`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${login.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        notificationsEnabled: true,
+        liveActivitiesEnabled: true,
+        managedTunnelsEnabled: true,
+      }),
+    });
+    expect(challengeRes.status).toBe(200);
+    const { challenge } = (await challengeRes.json()) as { challenge: string };
+    const envKeys = NodeCrypto.generateKeyPairSync("ed25519");
+    const envPublicKeyPem = envKeys.publicKey
+      .export({ type: "spki", format: "pem" })
+      .toString("utf8");
+    const envId = "env-notify-host";
+    const nowSec = Math.floor(Date.now() / 1000);
+    const linkProof = signEdDsaJwt(envKeys.privateKey, RELAY_LINK_PROOF_TYP, {
+      iss: envId,
+      aud: baseUrl,
+      sub: envId,
+      jti: NodeCrypto.randomUUID(),
+      iat: nowSec,
+      exp: nowSec + 300,
+      challenge,
+      environmentId: envId,
+      environmentPublicKey: envPublicKeyPem,
+      descriptor: {
+        environmentId: envId,
+        label: "Linux Workstation",
+        platform: { os: "linux", arch: "x64" },
+      },
+      endpoint: {
+        httpBaseUrl: "http://127.0.0.1:3773",
+        wsBaseUrl: "ws://127.0.0.1:3773",
+        providerKind: "t3_relay",
+      },
+      origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+      scopes: ["agent_activity_notifications", "managed_tunnels"],
+    });
+    const linkRes = await fetch(`${baseUrl}/v1/client/environment-links`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${login.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        proof: linkProof,
+        notificationsEnabled: true,
+        liveActivitiesEnabled: true,
+        managedTunnelsEnabled: true,
+      }),
+    });
+    expect(linkRes.status).toBe(200);
+    const linked = (await linkRes.json()) as { environmentCredential: string };
+
+    // 4. Publish running -> waiting_for_approval activity from host and verify real-time push
+    const publishState = async (
+      phase: "running" | "waiting_for_approval" | "completed",
+      updatedAt: string,
+    ) => {
+      const state = {
+        environmentId: envId,
+        threadId: "thread-42",
+        projectTitle: "t4code",
+        threadTitle: "Add mobile notifications",
+        modelTitle: "Gemini",
+        phase,
+        updatedAt,
+        deepLink: `/env-notify-host/thread-42`,
+      };
+      const proof = signEdDsaJwt(envKeys.privateKey, RELAY_ACTIVITY_PUBLISH_TYP, {
+        iss: envId,
+        aud: baseUrl,
+        sub: envId,
+        jti: NodeCrypto.randomUUID(),
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 120,
+        environmentId: envId,
+        threadId: "thread-42",
+        state,
+      });
+      const res = await fetch(
+        `${baseUrl}/v1/environments/${envId}/threads/thread-42/agent-activity`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${linked.environmentCredential}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ state, proof }),
+        },
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as { ok: boolean; deliveries: Array<{ ok: boolean }> };
+    };
+
+    const t1 = new Date().toISOString();
+    const runningRes = await publishState("running", t1);
+    expect(runningRes.ok).toBe(true);
+    expect(runningRes.deliveries[0]?.ok).toBe(true);
+    const runningEvent = await nextMessage();
+    expect(runningEvent.type).toBe("agent_activity");
+
+    const t2 = new Date(Date.now() + 1000).toISOString();
+    const approvalRes = await publishState("waiting_for_approval", t2);
+    expect(approvalRes.ok).toBe(true);
+    expect(approvalRes.deliveries[0]?.ok).toBe(true);
+
+    const approvalEvent = (await nextMessage()) as {
+      type: string;
+      deviceId: string;
+      data: Record<string, string>;
+      alert: { title: string; body: string; path: string } | null;
+    };
+    const expectedHash = NodeCrypto.createHash("sha256")
+      .update(`${login.user.id}:${deviceId}`)
+      .digest("hex");
+    expect(approvalEvent.type).toBe("agent_activity");
+    expect(approvalEvent.data.t3_kind).toBe("agent_activity");
+    expect(approvalEvent.data.device_id).toBe(deviceId);
+    expect(approvalEvent.data.user_hash).toBe(expectedHash);
+    expect(approvalEvent.alert).toMatchObject({
+      title: "Add mobile notifications",
+      body: "Approval: t4code",
+      path: "/env-notify-host/thread-42",
+    });
+
+    // 5. GET /v1/mobile/agent-activity returns current aggregate
+    const snapUrl = `${baseUrl}/v1/mobile/agent-activity`;
+    const snapRes = await fetch(snapUrl, {
+      method: "GET",
+      headers: {
+        authorization: `DPoP ${dpopToken}`,
+        dpop: dpop.signProof("GET", snapUrl, dpopToken),
+      },
+    });
+    expect(snapRes.status).toBe(200);
+    const snap = (await snapRes.json()) as {
+      aggregate: { activeCount: number; activities: Array<{ phase: string }> } | null;
+    };
+    expect(snap.aggregate?.activeCount).toBe(1);
+    expect(snap.aggregate?.activities[0]?.phase).toBe("waiting_for_approval");
+
+    // 6. Unregister device and close WebSocket
+    const deleteUrl = `${baseUrl}/v1/mobile/devices/${deviceId}`;
+    const deleteRes = await fetch(deleteUrl, {
+      method: "DELETE",
+      headers: {
+        authorization: `DPoP ${dpopToken}`,
+        dpop: dpop.signProof("DELETE", deleteUrl, dpopToken),
+      },
+    });
+    expect(deleteRes.status).toBe(200);
+    mobileWs.close();
   });
 });
