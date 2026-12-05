@@ -972,4 +972,77 @@ describe("t4-relay self-hosted server", () => {
     expect(deleteRes.status).toBe(200);
     mobileWs.close();
   });
+
+  it("accepts DPoP proofs signed for the reverse-proxy host even when T4_RELAY_PUBLIC_URL differs", async () => {
+    const relay = createRelayServer(
+      loadRelayServerConfig({
+        T4_RELAY_HOST: "127.0.0.1",
+        T4_RELAY_PORT: "0",
+        T4_RELAY_DB_PATH: ":memory:",
+        T4_RELAY_PUBLIC_URL: "http://203.0.113.10:8787",
+        T4_RELAY_ADMIN_USER: "alice",
+        T4_RELAY_ADMIN_PASSWORD: "alice-password-123",
+      }),
+    );
+    servers.push(relay);
+    const { port } = await relay.start();
+    const localUrl = `http://127.0.0.1:${port}`;
+    const proxyOrigin = "https://relay.example.com";
+
+    const loginRes = await fetch(`${localUrl}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "alice", password: "alice-password-123" }),
+    });
+    expect(loginRes.status).toBe(200);
+    const login = (await loginRes.json()) as { accessToken: string };
+
+    const dpop = makeTestDpopSigner();
+    const dpopRes = await fetch(`${localUrl}/v1/client/dpop-token`, {
+      method: "POST",
+      headers: {
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "relay.example.com",
+        dpop: dpop.signProof("POST", `${proxyOrigin}/v1/client/dpop-token`),
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        grant_type: RelayDpopTokenExchangeGrantType,
+        subject_token: login.accessToken,
+        subject_token_type: RelayJwtSubjectTokenType,
+        requested_token_type: RelayAccessTokenType,
+        scope: RelayMobileRegistrationScope,
+      }).toString(),
+    });
+    expect(dpopRes.status).toBe(200);
+    const { access_token: dpopToken } = (await dpopRes.json()) as { access_token: string };
+
+    const registerRes = await fetch(`${localUrl}/v1/mobile/devices`, {
+      method: "POST",
+      headers: {
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "relay.example.com",
+        authorization: `DPoP ${dpopToken}`,
+        dpop: dpop.signProof("POST", `${proxyOrigin}/v1/mobile/devices`, dpopToken),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId: "dev-proxy-android",
+        label: "Proxy Phone",
+        platform: "android",
+        androidApiLevel: 35,
+        appVersion: "2.4.0.3",
+        preferences: {
+          liveActivitiesEnabled: true,
+          notificationsEnabled: true,
+          notifyOnApproval: true,
+          notifyOnInput: true,
+          notifyOnCompletion: true,
+          notifyOnFailure: true,
+        },
+      }),
+    });
+    expect(registerRes.status).toBe(200);
+    expect(await registerRes.json()).toEqual({ ok: true });
+  });
 });

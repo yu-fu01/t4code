@@ -109,11 +109,11 @@ function getRequestIp(req: NodeHttp.IncomingMessage): string {
   return req.socket.remoteAddress ?? "unknown";
 }
 
-function resolveRequestBaseUrl(req: NodeHttp.IncomingMessage, config: RelayServerConfig): string {
-  if (config.publicUrl) {
-    return config.publicUrl;
-  }
-  const forwardedProto = req.headers["x-forwarded-proto"];
+function resolveIncomingRequestBaseUrl(
+  req: NodeHttp.IncomingMessage,
+  config: RelayServerConfig,
+): string {
+  const forwardedProto = req.headers["x-forwarded-proto"] ?? req.headers["x-forwarded-scheme"];
   const proto =
     typeof forwardedProto === "string" && forwardedProto.trim().length > 0
       ? forwardedProto.split(",")[0]?.trim() === "https"
@@ -126,6 +126,68 @@ function resolveRequestBaseUrl(req: NodeHttp.IncomingMessage, config: RelayServe
     req.headers.host ||
     `127.0.0.1:${config.port}`;
   return normalizeSelfHostedRelayUrl(`${proto}://${host}`) ?? `${proto}://${host}`;
+}
+
+function resolveRequestBaseUrl(req: NodeHttp.IncomingMessage, config: RelayServerConfig): string {
+  if (config.publicUrl) {
+    return config.publicUrl;
+  }
+  return resolveIncomingRequestBaseUrl(req, config);
+}
+
+function resolveDpopCandidateUrls(
+  req: NodeHttp.IncomingMessage,
+  config: RelayServerConfig,
+  pathname: string,
+): ReadonlyArray<string> {
+  const candidates = new Set<string>();
+  const incomingBase = resolveIncomingRequestBaseUrl(req, config);
+  candidates.add(`${incomingBase.replace(/\/+$/u, "")}${pathname}`);
+  if (config.publicUrl) {
+    candidates.add(`${config.publicUrl.replace(/\/+$/u, "")}${pathname}`);
+  }
+  return [...candidates];
+}
+
+function verifyDpopAgainstRequest(
+  req: NodeHttp.IncomingMessage,
+  config: RelayServerConfig,
+  pathname: string,
+  options: {
+    readonly method: string;
+    readonly expectedThumbprint?: string;
+    readonly expectedAccessToken?: string;
+  },
+) {
+  const proof = typeof req.headers.dpop === "string" ? req.headers.dpop : null;
+  const nowEpochSeconds = Math.floor(Date.now() / 1000);
+  const candidates = resolveDpopCandidateUrls(req, config, pathname);
+  let lastResult = verifyDpopProof({
+    proof,
+    method: options.method,
+    url: candidates[0] ?? pathname,
+    nowEpochSeconds,
+    ...(options.expectedThumbprint ? { expectedThumbprint: options.expectedThumbprint } : {}),
+    ...(options.expectedAccessToken ? { expectedAccessToken: options.expectedAccessToken } : {}),
+  });
+  if (lastResult.ok) {
+    return lastResult;
+  }
+  for (let index = 1; index < candidates.length; index++) {
+    const candidateResult = verifyDpopProof({
+      proof,
+      method: options.method,
+      url: candidates[index]!,
+      nowEpochSeconds,
+      ...(options.expectedThumbprint ? { expectedThumbprint: options.expectedThumbprint } : {}),
+      ...(options.expectedAccessToken ? { expectedAccessToken: options.expectedAccessToken } : {}),
+    });
+    if (candidateResult.ok) {
+      return candidateResult;
+    }
+    lastResult = candidateResult;
+  }
+  return lastResult;
 }
 
 function httpToWsBaseUrl(httpBaseUrl: string): string {
@@ -390,7 +452,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
 
   const authenticateDpopClient = (
     req: NodeHttp.IncomingMessage,
-    requestUrl: string,
+    pathname: string,
     requiredScope: string,
   ):
     | {
@@ -428,12 +490,8 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
       return { ok: false, reason: "invalid_bearer" };
     }
 
-    const dpopHeader = typeof req.headers.dpop === "string" ? req.headers.dpop : null;
-    const verified = verifyDpopProof({
-      proof: dpopHeader,
+    const verified = verifyDpopAgainstRequest(req, config, pathname, {
       method: req.method ?? "POST",
-      url: requestUrl,
-      nowEpochSeconds: Math.floor(Date.now() / 1000),
       expectedThumbprint: claims.cnf.jkt,
       expectedAccessToken: dpopToken,
     });
@@ -1320,11 +1378,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     }
 
     if (method === "POST" && pathname === "/v1/mobile/devices") {
-      const auth = authenticateDpopClient(
-        req,
-        `${baseUrl}${pathname}`,
-        RelayMobileRegistrationScope,
-      );
+      const auth = authenticateDpopClient(req, pathname, RelayMobileRegistrationScope);
       if (!auth.ok) {
         sendJson(
           res,
@@ -1401,11 +1455,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     const mobileDeviceDeleteMatch =
       method === "DELETE" ? /^\/v1\/mobile\/devices\/([^/]+)$/u.exec(pathname) : null;
     if (mobileDeviceDeleteMatch?.[1]) {
-      const auth = authenticateDpopClient(
-        req,
-        `${baseUrl}${pathname}`,
-        RelayMobileRegistrationScope,
-      );
+      const auth = authenticateDpopClient(req, pathname, RelayMobileRegistrationScope);
       if (!auth.ok) {
         sendJson(
           res,
@@ -1422,11 +1472,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     }
 
     if (method === "POST" && pathname === "/v1/mobile/live-activities") {
-      const auth = authenticateDpopClient(
-        req,
-        `${baseUrl}${pathname}`,
-        RelayMobileRegistrationScope,
-      );
+      const auth = authenticateDpopClient(req, pathname, RelayMobileRegistrationScope);
       if (!auth.ok) {
         sendJson(
           res,
@@ -1441,11 +1487,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     }
 
     if (method === "GET" && pathname === "/v1/mobile/agent-activity") {
-      const auth = authenticateDpopClient(
-        req,
-        `${baseUrl}${pathname}`,
-        RelayMobileRegistrationScope,
-      );
+      const auth = authenticateDpopClient(req, pathname, RelayMobileRegistrationScope);
       if (!auth.ok) {
         sendJson(
           res,
@@ -1787,12 +1829,8 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
         return;
       }
 
-      const dpopHeader = typeof req.headers.dpop === "string" ? req.headers.dpop : null;
-      const dpopVerified = verifyDpopProof({
-        proof: dpopHeader,
+      const dpopVerified = verifyDpopAgainstRequest(req, config, pathname, {
         method: "POST",
-        url: `${baseUrl}${pathname}`,
-        nowEpochSeconds: Math.floor(Date.now() / 1000),
       });
       if (!dpopVerified.ok) {
         sendJson(
@@ -1852,11 +1890,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     const statusMatch =
       method === "POST" ? /^\/v1\/environments\/([^/]+)\/status$/u.exec(pathname) : null;
     if (statusMatch?.[1]) {
-      const auth = authenticateDpopClient(
-        req,
-        `${baseUrl}${pathname}`,
-        RelayEnvironmentStatusScope,
-      );
+      const auth = authenticateDpopClient(req, pathname, RelayEnvironmentStatusScope);
       if (!auth.ok) {
         sendJson(
           res,
@@ -2017,11 +2051,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
     const connectMatch =
       method === "POST" ? /^\/v1\/environments\/([^/]+)\/connect$/u.exec(pathname) : null;
     if (connectMatch?.[1]) {
-      const auth = authenticateDpopClient(
-        req,
-        `${baseUrl}${pathname}`,
-        RelayEnvironmentConnectScope,
-      );
+      const auth = authenticateDpopClient(req, pathname, RelayEnvironmentConnectScope);
       if (!auth.ok) {
         sendJson(
           res,
