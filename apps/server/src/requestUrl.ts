@@ -8,9 +8,9 @@ function firstHeader(value: string | undefined): string | undefined {
 }
 
 /**
- * `HttpServerRequest.toURL` that honors `X-Forwarded-Proto`, `X-Forwarded-Host`,
- * and `X-Forwarded-Prefix` so TLS-terminating proxies and path-prefixed self-hosted
- * relay tunnels verify DPoP, OAuth, and pairing URLs against the client-visible URL.
+ * `HttpServerRequest.toURL` that honors `X-Forwarded-Proto` and `X-Forwarded-Host`
+ * so TLS-terminating proxies verify OAuth and pairing URLs against the client-visible
+ * origin. The path stays the server's own, so routes match behind a path-prefixed relay.
  */
 export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> => {
   const forwardedProto = firstHeader(request.headers["x-forwarded-proto"]);
@@ -29,16 +29,28 @@ export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option
   if (forwardedHost) {
     url.host = forwardedHost;
   }
-  const forwardedPrefix = firstHeader(request.headers["x-forwarded-prefix"]);
-  if (forwardedPrefix && forwardedPrefix.startsWith("/")) {
-    const cleanPrefix = forwardedPrefix.replace(/\/+$/u, "");
+  return Option.some(url);
+};
+
+/**
+ * The full URL the client addressed, including a relay's `X-Forwarded-Prefix`
+ * (for example `/e/<environmentId>`). Only for comparing against what the client
+ * signed, such as a DPoP `htu`; never for routing.
+ */
+export const publicRequestUrl = (
+  request: HttpServerRequest.HttpServerRequest,
+): Option.Option<URL> =>
+  Option.map(requestUrl(request), (url) => {
+    const forwardedPrefix = firstHeader(request.headers["x-forwarded-prefix"]);
+    const cleanPrefix = forwardedPrefix?.startsWith("/")
+      ? forwardedPrefix.replace(/\/+$/u, "")
+      : "";
     if (
       cleanPrefix.length > 0 &&
       !url.pathname.startsWith(`${cleanPrefix}/`) &&
       url.pathname !== cleanPrefix
     ) {
-      url.pathname = `${cleanPrefix}${url.pathname.startsWith("/") ? url.pathname : `/${url.pathname}`}`;
+      url.pathname = `${cleanPrefix}${url.pathname}`;
     }
-  }
-  return Option.some(url);
-};
+    return url;
+  });

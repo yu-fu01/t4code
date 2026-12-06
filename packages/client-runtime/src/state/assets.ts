@@ -59,7 +59,20 @@ function parseAssetCollectionKey(
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
   try {
-    return new URL(relativeUrl, httpBaseUrl).toString();
+    const base = new URL(httpBaseUrl);
+    const resolved = new URL(relativeUrl, base);
+    // A relay base such as `https://relay/e/<environmentId>` must keep its path prefix.
+    const basePath = base.pathname.replace(/\/+$/u, "");
+    if (
+      basePath.length > 0 &&
+      relativeUrl.startsWith("/") &&
+      !relativeUrl.startsWith("//") &&
+      resolved.origin === base.origin &&
+      !resolved.pathname.startsWith(`${basePath}/`)
+    ) {
+      resolved.pathname = `${basePath}${resolved.pathname}`;
+    }
+    return resolved.toString();
   } catch {
     return null;
   }
@@ -286,7 +299,10 @@ export function createAssetEnvironmentAtoms<R, E>(
     const asset = yield* registry
       .run(local.environmentId, mint(local.environmentId, input))
       .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, () => error))));
-    return { ...asset, relativeUrl: new URL(asset.relativeUrl, local.httpBaseUrl).href };
+    return {
+      ...asset,
+      relativeUrl: resolveAssetUrl(local.httpBaseUrl, asset.relativeUrl) ?? asset.relativeUrl,
+    };
   });
   const createUrl = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:assets:create-url",

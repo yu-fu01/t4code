@@ -28,6 +28,7 @@ import {
   ASSET_URL_MAX_IN_FLIGHT,
   createAssetEnvironmentAtoms,
   makeRevisionedAssetUrlFamily,
+  resolveAssetUrl,
 } from "./assets.ts";
 
 /**
@@ -385,5 +386,25 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+});
+
+describe("resolveAssetUrl", () => {
+  it("keeps a relay environment's path prefix", () => {
+    expect(resolveAssetUrl("https://relay.example.com/e/env-1", "/api/assets/t/a.apk")).toBe(
+      "https://relay.example.com/e/env-1/api/assets/t/a.apk",
+    );
+    expect(resolveAssetUrl("https://relay.example.com/e/env-1/", "/api/assets/t/a.apk?x=1")).toBe(
+      "https://relay.example.com/e/env-1/api/assets/t/a.apk?x=1",
+    );
+  });
+
+  it("leaves direct connections and absolute URLs alone", () => {
+    expect(resolveAssetUrl("http://192.168.1.2:3773/", "/api/assets/t/a.apk")).toBe(
+      "http://192.168.1.2:3773/api/assets/t/a.apk",
+    );
+    expect(resolveAssetUrl("https://relay.example.com/e/env-1", "https://cdn.example.com/a")).toBe(
+      "https://cdn.example.com/a",
+    );
   });
 });
