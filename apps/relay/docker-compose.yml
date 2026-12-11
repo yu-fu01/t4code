@@ -1,0 +1,45 @@
+services:
+  t4-relay:
+    build:
+      context: ../..
+      dockerfile: apps/relay/Dockerfile
+      args:
+        NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmjs.org}"
+    restart: unless-stopped
+    ports:
+      - "${T4_RELAY_PORT:-8787}:8787"
+    environment:
+      T4_RELAY_HOST: "0.0.0.0"
+      T4_RELAY_PORT: "8787"
+      T4_RELAY_DATA_DIR: "/data"
+      # Optional: set your public HTTPS domain or IP URL (e.g. https://relay.example.com or http://1.2.3.4:8787)
+      T4_RELAY_PUBLIC_URL: "${T4_RELAY_PUBLIC_URL:-}"
+      # Set on first launch to bootstrap an initial admin account
+      T4_RELAY_ADMIN_USER: "${T4_RELAY_ADMIN_USER:-admin}"
+      T4_RELAY_ADMIN_PASSWORD: "${T4_RELAY_ADMIN_PASSWORD:-}"
+      # Keep "closed" on public servers; create additional users via CLI or admin UI
+      T4_RELAY_REGISTRATION_MODE: "${T4_RELAY_REGISTRATION_MODE:-closed}"
+    volumes:
+      - t4_relay_data:/data
+
+  # Optional automatic HTTPS reverse proxy for domain deployments:
+  #   cp Caddyfile.example Caddyfile && edit your domain
+  #   docker compose --profile caddy up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - t4-relay
+
+volumes:
+  t4_relay_data:
+  caddy_data:
+  caddy_config:

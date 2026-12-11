@@ -5,11 +5,11 @@ import "@fontsource-variable/inter";
 import "./index.css";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
-import { hasCloudPublicConfig } from "./cloud/publicConfig";
-import { isElectron } from "./env";
+import { ManagedRelayAuthProvider } from "./cloud/managedAuth";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
+import { isElectron } from "./env";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
@@ -17,17 +17,11 @@ import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 const router = startAppServices();
 
-const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
-
-const app = <AppRoot router={router} />;
-
-// Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
-const managedAuthShellModule =
-  clerkPublishableKey && hasCloudPublicConfig()
-    ? isElectron
-      ? import("./components/clerk/ElectronManagedAuthShell")
-      : import("./components/clerk/BrowserManagedAuthShell")
-    : null;
+const app = (
+  <ManagedRelayAuthProvider>
+    <AppRoot router={router} />
+  </ManagedRelayAuthProvider>
+);
 
 const initialRouteLoad = router.load();
 if (isElectron) {
@@ -39,22 +33,13 @@ if (isElectron) {
   }
 }
 
-export const startup = Promise.all([
-  managedAuthShellModule?.then((module) => module.default) ?? null,
-  // Chained so settings have usually hydrated; English resolves without a chunk load.
-  initialRouteLoad.then(whenLocaleReady),
-])
-  .then(([ManagedAuthShell]) => {
+export const startup = initialRouteLoad
+  .then(whenLocaleReady)
+  .then(() => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.
     if (chunkLoadState.reloadScheduled) return;
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-      <React.StrictMode>
-        {ManagedAuthShell && clerkPublishableKey ? (
-          <ManagedAuthShell publishableKey={clerkPublishableKey}>{app}</ManagedAuthShell>
-        ) : (
-          app
-        )}
-      </React.StrictMode>,
+      <React.StrictMode>{app}</React.StrictMode>,
     );
   })
   .catch((error: unknown) => {

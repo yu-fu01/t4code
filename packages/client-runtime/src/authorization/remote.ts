@@ -9,6 +9,7 @@ import {
   type AuthWebSocketTicketUse,
 } from "@t3tools/contracts";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
+import { joinWsBaseUrlPath } from "@t3tools/shared/relayUrl";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -269,11 +270,7 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
 });
 
 function rpcSocketUrl(wsBaseUrl: string): URL {
-  const url = new URL(wsBaseUrl);
-  if (url.pathname === "" || url.pathname === "/") {
-    url.pathname = "/ws";
-  }
-  return url;
+  return joinWsBaseUrlPath(wsBaseUrl, "/ws");
 }
 
 export const resolveDirectBearerWebSocketConnection = Effect.fn(

@@ -36,7 +36,7 @@ import {
 import { encodeOAuthScope, oauthScopeSetEquals } from "@t3tools/shared/oauthScope";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, normalizeSelfHostedRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -45,6 +45,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpMethod from "effect/http/HttpMethod";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
@@ -393,9 +394,10 @@ export interface ManagedRelayAuthorization {
 }
 
 export interface ManagedRelayClientLayerOptions {
-  readonly relayUrl: string;
+  readonly relayUrl: string | (() => string | null);
   readonly clientId: RelayPublicClientId;
   readonly accessTokenStore?: ManagedRelayAccessTokenStore;
+  readonly allowSelfHostedUrl?: boolean;
 }
 
 export class ManagedRelayClient extends Context.Service<
@@ -617,56 +619,96 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
 export const make = Effect.fn("ManagedRelayClient.make")(function* (
   options: ManagedRelayClientLayerOptions,
 ) {
-  const relayUrl = normalizeSecureRelayUrl(options.relayUrl);
-  if (relayUrl === null) {
-    return disabledManagedRelayClient(options.relayUrl);
+  const allowSelfHosted =
+    options.allowSelfHostedUrl === true || typeof options.relayUrl === "function";
+  const normalizeUrl = allowSelfHosted ? normalizeSelfHostedRelayUrl : normalizeSecureRelayUrl;
+
+  if (typeof options.relayUrl === "string") {
+    const staticNormalized = normalizeUrl(options.relayUrl);
+    if (staticNormalized === null) {
+      return disabledManagedRelayClient(options.relayUrl);
+    }
   }
+
   const signer = yield* ManagedRelayDpopSigner;
-  const client = yield* HttpApiClient.make(RelayApi, { baseUrl: relayUrl });
+  const httpClient = yield* HttpClient.HttpClient;
   const initialTokens = options.accessTokenStore ? yield* options.accessTokenStore.load : [];
   const cachedTokens = yield* SynchronizedRef.make<
     ReadonlyArray<ManagedRelayAccessTokenCacheEntry>
   >(initialTokens.filter((token) => token.clientId === options.clientId));
-  const urlBuilder = HttpApiClient.urlBuilder(RelayApi, { baseUrl: relayUrl });
 
   type DpopProofTarget = Pick<ManagedRelayDpopProofInput, "method" | "url">;
-  const dpopProofTargets = {
-    exchangeAccessToken: (): DpopProofTarget => ({
-      method: RelayExchangeDpopAccessTokenEndpoint.method,
-      url: urlBuilder.token.exchangeDpopAccessToken(),
-    }),
-    getEnvironmentStatus: (
-      environmentId: RelayClientEnvironmentRecord["environmentId"],
-    ): DpopProofTarget => ({
-      method: RelayGetEnvironmentStatusEndpoint.method,
-      url: urlBuilder.dpopClient.getEnvironmentStatus({ params: { environmentId } }),
-    }),
-    connectEnvironment: (
-      environmentId: RelayClientEnvironmentRecord["environmentId"],
-    ): DpopProofTarget => ({
-      method: RelayConnectEnvironmentEndpoint.method,
-      url: urlBuilder.dpopClient.connectEnvironment({ params: { environmentId } }),
-    }),
-    registerDevice: (): DpopProofTarget => ({
-      method: RelayRegisterDeviceEndpoint.method,
-      url: urlBuilder.mobile.registerDevice(),
-    }),
-    unregisterDevice: (deviceId: string): DpopProofTarget => ({
-      method: RelayUnregisterDeviceEndpoint.method,
-      url: urlBuilder.mobile.unregisterDevice({ params: { deviceId } }),
-    }),
-    getAgentActivitySnapshot: (): DpopProofTarget => ({
-      method: RelayAgentActivitySnapshotEndpoint.method,
-      url: urlBuilder.mobile.getAgentActivitySnapshot(),
-    }),
-    registerLiveActivity: (): DpopProofTarget => ({
-      method: RelayRegisterLiveActivityEndpoint.method,
-      url: urlBuilder.mobile.registerLiveActivity(),
-    }),
+
+  const buildRelayTarget = Effect.fnUntraced(function* (normalized: string) {
+    const client = yield* HttpApiClient.make(RelayApi, { baseUrl: normalized }).pipe(
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    );
+    const urlBuilder = HttpApiClient.urlBuilder(RelayApi, { baseUrl: normalized });
+    return {
+      relayUrl: normalized,
+      client,
+      dpopProofTargets: {
+        exchangeAccessToken: (): DpopProofTarget => ({
+          method: RelayExchangeDpopAccessTokenEndpoint.method,
+          url: urlBuilder.token.exchangeDpopAccessToken(),
+        }),
+        getEnvironmentStatus: (
+          environmentId: RelayClientEnvironmentRecord["environmentId"],
+        ): DpopProofTarget => ({
+          method: RelayGetEnvironmentStatusEndpoint.method,
+          url: urlBuilder.dpopClient.getEnvironmentStatus({ params: { environmentId } }),
+        }),
+        connectEnvironment: (
+          environmentId: RelayClientEnvironmentRecord["environmentId"],
+        ): DpopProofTarget => ({
+          method: RelayConnectEnvironmentEndpoint.method,
+          url: urlBuilder.dpopClient.connectEnvironment({ params: { environmentId } }),
+        }),
+        registerDevice: (): DpopProofTarget => ({
+          method: RelayRegisterDeviceEndpoint.method,
+          url: urlBuilder.mobile.registerDevice(),
+        }),
+        unregisterDevice: (deviceId: string): DpopProofTarget => ({
+          method: RelayUnregisterDeviceEndpoint.method,
+          url: urlBuilder.mobile.unregisterDevice({ params: { deviceId } }),
+        }),
+        getAgentActivitySnapshot: (): DpopProofTarget => ({
+          method: RelayAgentActivitySnapshotEndpoint.method,
+          url: urlBuilder.mobile.getAgentActivitySnapshot(),
+        }),
+        registerLiveActivity: (): DpopProofTarget => ({
+          method: RelayRegisterLiveActivityEndpoint.method,
+          url: urlBuilder.mobile.registerLiveActivity(),
+        }),
+      },
+    };
+  });
+
+  type ResolvedRelayTarget = Effect.Success<ReturnType<typeof buildRelayTarget>>;
+  let cachedTarget: ResolvedRelayTarget | null = null;
+
+  const readCurrentRelayUrl = (): string | null => {
+    const raw = typeof options.relayUrl === "function" ? options.relayUrl() : options.relayUrl;
+    return raw ? normalizeUrl(raw) : null;
   };
+
+  // Shares the caller's span because resolveTarget runs on every relay request.
+  const resolveTarget = Effect.fnUntraced(function* () {
+    const raw = typeof options.relayUrl === "function" ? options.relayUrl() : options.relayUrl;
+    const normalized = raw ? normalizeUrl(raw) : null;
+    if (normalized === null) {
+      return yield* new ManagedRelayUrlInvalidError({ relayUrl: raw ?? "" });
+    }
+    if (cachedTarget && cachedTarget.relayUrl === normalized) {
+      return cachedTarget;
+    }
+    cachedTarget = yield* buildRelayTarget(normalized);
+    return cachedTarget;
+  });
 
   const exchangeAccessToken = Effect.fn("clientRuntime.managedRelay.exchangeAccessToken")(
     function* (input: {
+      readonly target: ResolvedRelayTarget;
       readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
     }) {
@@ -675,13 +717,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         "relay.scopes": input.scopes.join(" "),
       });
       const proof = yield* signer
-        .createProof(dpopProofTargets.exchangeAccessToken())
+        .createProof(input.target.dpopProofTargets.exchangeAccessToken())
         .pipe(
           Effect.mapError(
             (error) => new ManagedRelayTokenProofCreationError(proofCreationErrorFields(error)),
           ),
         );
-      const response = yield* client.token
+      const response = yield* input.target.client.token
         .exchangeDpopAccessToken({
           headers: { dpop: proof },
           payload: {
@@ -689,7 +731,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
             subject_token: input.clerkToken,
             subject_token_type: RelayJwtSubjectTokenType,
             requested_token_type: RelayAccessTokenType,
-            resource: relayUrl,
+            resource: input.target.relayUrl,
             scope: encodeOAuthScope(input.scopes),
             client_id: options.clientId,
           },
@@ -710,6 +752,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const obtainAccessToken = Effect.fn("clientRuntime.managedRelay.obtainAccessToken")(
     function* (input: {
+      readonly target: ResolvedRelayTarget;
       readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly thumbprint: string;
@@ -729,7 +772,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         return {
           accountId: "",
           clientId: options.clientId,
-          relayUrl,
+          relayUrl: input.target.relayUrl,
           thumbprint: input.thumbprint,
           scopes: input.scopes,
           accessToken: response.access_token,
@@ -739,7 +782,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       const match = {
         accountId: accountId.value,
         clientId: options.clientId,
-        relayUrl,
+        relayUrl: input.target.relayUrl,
         thumbprint: input.thumbprint,
         scopes: input.scopes,
         nowMillis,
@@ -775,7 +818,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           const next: ManagedRelayAccessTokenCacheEntry = {
             accountId: accountId.value,
             clientId: options.clientId,
-            relayUrl,
+            relayUrl: input.target.relayUrl,
             thumbprint: input.thumbprint,
             scopes: input.scopes,
             accessToken: response.access_token,
@@ -792,6 +835,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   );
 
   const authorize = Effect.fn("clientRuntime.managedRelay.authorize")(function* (input: {
+    readonly resolved: ResolvedRelayTarget;
     readonly clerkToken: string;
     readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
     readonly target: DpopProofTarget;
@@ -804,6 +848,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     });
     const thumbprint = yield* signer.thumbprint;
     const token = yield* obtainAccessToken({
+      target: input.resolved,
       clerkToken: input.clerkToken,
       scopes: input.scopes,
       thumbprint,
@@ -837,6 +882,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const runDpopRequest = <A>(
     input: {
+      readonly resolved: ResolvedRelayTarget;
       readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly target: DpopProofTarget;
@@ -876,6 +922,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const mobileRegistrationRequest = <A>(
     input: {
+      readonly resolved: ResolvedRelayTarget;
       readonly clerkToken: string;
       readonly target: DpopProofTarget;
     },
@@ -892,10 +939,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     );
 
   return ManagedRelayClient.of({
-    relayUrl,
+    get relayUrl() {
+      return readCurrentRelayUrl() ?? "";
+    },
     listEnvironments: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .listEnvironments({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.map((response) => response.environments),
@@ -908,7 +958,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     listDevices: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .listDevicesV2({
             headers: bearerHeaders(input.clerkToken),
           })
@@ -923,7 +974,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     createEnvironmentLinkChallenge: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .createEnvironmentLinkChallenge({
             headers: bearerHeaders(input.clerkToken),
             payload: input.payload,
@@ -938,7 +990,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     linkEnvironment: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .linkEnvironment({
             headers: bearerHeaders(input.clerkToken),
             payload: input.payload,
@@ -953,7 +1006,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     unlinkEnvironment: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .unlinkEnvironment({
             headers: bearerHeaders(input.clerkToken),
             params: { environmentId: input.environmentId },
@@ -1012,7 +1066,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     getT3ChatLink: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .getT3ChatLink({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.mapError(relayRequestError("read linked T3 Chat account")),
@@ -1024,7 +1079,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     createT3ChatLinkRequest: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .createT3ChatLinkRequest({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.mapError(relayRequestError("start T3 Chat linking")),
@@ -1036,7 +1092,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     unlinkT3Chat: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .unlinkT3Chat({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.mapError(relayRequestError("unlink T3 Chat account")),
@@ -1051,14 +1108,16 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         yield* Effect.annotateCurrentSpan({
           "environment.id": input.environmentId,
         });
+        const resolved = yield* resolveTarget();
         return yield* runDpopRequest(
           {
+            resolved,
             clerkToken: input.clerkToken,
             scopes: input.scopes,
-            target: dpopProofTargets.getEnvironmentStatus(input.environmentId),
+            target: resolved.dpopProofTargets.getEnvironmentStatus(input.environmentId),
           },
           (authorization) =>
-            client.dpopClient
+            resolved.client.dpopClient
               .getEnvironmentStatus({
                 headers: dpopHeaders(authorization),
                 params: { environmentId: input.environmentId },
@@ -1077,18 +1136,20 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         yield* Effect.annotateCurrentSpan({
           "environment.id": input.environmentId,
         });
+        const resolved = yield* resolveTarget();
         return yield* runDpopRequest(
           {
+            resolved,
             clerkToken: input.clerkToken,
             scopes: input.scopes,
-            target: dpopProofTargets.connectEnvironment(input.environmentId),
+            target: resolved.dpopProofTargets.connectEnvironment(input.environmentId),
           },
           (authorization) => {
             const payload: RelayEnvironmentConnectRequest = {
               ...(input.deviceId ? { deviceId: input.deviceId } : {}),
               clientKeyThumbprint: authorization.thumbprint,
             };
-            return client.dpopClient
+            return resolved.client.dpopClient
               .connectEnvironment({
                 headers: dpopHeaders(authorization),
                 params: { environmentId: input.environmentId },
@@ -1106,13 +1167,15 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     registerDevice: Effect.fnUntraced(
       function* (input) {
+        const resolved = yield* resolveTarget();
         return yield* mobileRegistrationRequest(
           {
+            resolved,
             clerkToken: input.clerkToken,
-            target: dpopProofTargets.registerDevice(),
+            target: resolved.dpopProofTargets.registerDevice(),
           },
           (authorization) =>
-            client.mobile
+            resolved.client.mobile
               .registerDevice({
                 headers: dpopHeaders(authorization),
                 payload: input.payload,
@@ -1128,13 +1191,15 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     unregisterDevice: Effect.fnUntraced(
       function* (input) {
+        const resolved = yield* resolveTarget();
         return yield* mobileRegistrationRequest(
           {
+            resolved,
             clerkToken: input.clerkToken,
-            target: dpopProofTargets.unregisterDevice(input.deviceId),
+            target: resolved.dpopProofTargets.unregisterDevice(input.deviceId),
           },
           (authorization) =>
-            client.mobile
+            resolved.client.mobile
               .unregisterDevice({
                 headers: dpopHeaders(authorization),
                 params: { deviceId: input.deviceId },
@@ -1150,13 +1215,15 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     getAgentActivitySnapshot: Effect.fnUntraced(
       function* (input) {
+        const resolved = yield* resolveTarget();
         return yield* mobileRegistrationRequest(
           {
+            resolved,
             clerkToken: input.clerkToken,
-            target: dpopProofTargets.getAgentActivitySnapshot(),
+            target: resolved.dpopProofTargets.getAgentActivitySnapshot(),
           },
           (authorization) =>
-            client.mobile
+            resolved.client.mobile
               .getAgentActivitySnapshot({
                 headers: dpopHeaders(authorization),
               })
@@ -1171,13 +1238,15 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     registerLiveActivity: Effect.fnUntraced(
       function* (input) {
+        const resolved = yield* resolveTarget();
         return yield* mobileRegistrationRequest(
           {
+            resolved,
             clerkToken: input.clerkToken,
-            target: dpopProofTargets.registerLiveActivity(),
+            target: resolved.dpopProofTargets.registerLiveActivity(),
           },
           (authorization) =>
-            client.mobile
+            resolved.client.mobile
               .registerLiveActivity({
                 headers: dpopHeaders(authorization),
                 payload: input.payload,

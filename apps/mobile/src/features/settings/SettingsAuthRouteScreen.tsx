@@ -1,61 +1,232 @@
-import { useAuth } from "@clerk/expo";
-import {
-  AuthView,
-  type UserProfileCustomPage,
-  UserProfileView,
-} from "@clerk/expo/native-components";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { isPlainHttpNonLocalUrl, parseRelayServerUrlInput } from "@t3tools/shared/relayUrl";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { T, useGT, Var } from "gt-react-native";
+import { useState } from "react";
+import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { AppBar } from "../../components/ui/AppBar";
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { m } from "../../i18n/messages";
+import { useSelfHostedAuth } from "../cloud/selfHostedAuth";
 import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
+import { ConnectionFormField } from "../connection/ConnectionFormField";
 
-const USER_PROFILE_CUSTOM_PAGES = [
-  {
-    path: "t3-connect",
-    label: "T4 Connect",
-    icon: "globe",
-    content: <T3ConnectProfilePage />,
-  },
-] satisfies UserProfileCustomPage[];
-
-// Without cloud config the app has no entry point here and appLinking drops the deep link.
 export function SettingsAuthRouteScreen() {
-  return hasCloudPublicConfig() ? <ConfiguredSettingsAuthRouteScreen /> : null;
-}
-
-function ConfiguredSettingsAuthRouteScreen() {
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const gt = useGT();
   const navigation = useNavigation();
-  const handleHostBack = () => navigation.goBack();
-  // Once signed in, stay on the profile view so signing out pops back instead of
-  // flashing the sign-in form.
-  const [hasBeenSignedIn, setHasBeenSignedIn] = useState(isSignedIn === true);
-  if (isSignedIn && !hasBeenSignedIn) setHasBeenSignedIn(true);
+  const insets = useSafeAreaInsets();
+  const auth = useSelfHostedAuth();
 
-  // Clerk reports sign-out only through its auth store (the native profile view
-  // and the T4 Connect page can both sign out), so this follows that store.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops the navigator when Clerk's auth store reports a sign-out from the profile view or Connect page
-  useEffect(() => {
-    if (hasBeenSignedIn && isLoaded && isSignedIn === false) {
-      navigation.goBack();
+  const [serverUrl, setServerUrl] = useState(auth.lastServerUrl);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<"signin" | "register">("signin");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [newAccountUsername, setNewAccountUsername] = useState("");
+  const [newAccountPassword, setNewAccountPassword] = useState("");
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [adminMessage, setAdminMessage] = useState<string | null>(null);
+
+  const normalizedPreview = parseRelayServerUrlInput(serverUrl);
+  const showInsecureHint = normalizedPreview !== null && isPlainHttpNonLocalUrl(normalizedPreview);
+
+  const handleSignInSubmit = async () => {
+    setError(null);
+    setSubmitting(true);
+    const deviceLabel = Platform.OS === "ios" ? "iOS" : "Android";
+    const result = await settlePromise(() =>
+      mode === "register"
+        ? auth.register({ serverUrl, username, password, deviceLabel })
+        : auth.signIn({ serverUrl, username, password, deviceLabel }),
+    );
+    setSubmitting(false);
+    if (result._tag === "Failure") {
+      setError(
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+          gt`Could not sign in to the relay server.`,
+      );
+      return;
     }
-  }, [hasBeenSignedIn, isLoaded, isSignedIn, navigation]);
+    setPassword("");
+  };
+
+  const handleCreateUser = async () => {
+    setAdminMessage(null);
+    setCreatingAccount(true);
+    const result = await settlePromise(() =>
+      auth.createUser({
+        username: newAccountUsername,
+        password: newAccountPassword,
+        role: "user",
+      }),
+    );
+    setCreatingAccount(false);
+    if (result._tag === "Failure") {
+      setAdminMessage(
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+          gt`Could not create user account.`,
+      );
+      return;
+    }
+    setNewAccountUsername("");
+    setNewAccountPassword("");
+    setAdminMessage(gt`Created account ${{ username: result.value.username }}.`);
+  };
+
+  const handleSignOut = async () => {
+    await auth.signOut();
+    navigation.goBack();
+  };
 
   return (
-    <View collapsable={false} className="flex-1 overflow-hidden bg-sheet">
-      {isLoaded ? (
-        hasBeenSignedIn ? (
-          <UserProfileView
-            customPages={USER_PROFILE_CUSTOM_PAGES}
-            isDismissible={false}
-            onHostBack={handleHostBack}
-          />
+    <View collapsable={false} className="flex-1 bg-sheet">
+      <AppBar title={gt`T4 Connect`} />
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: 16,
+          paddingBottom: Math.max(insets.bottom, 24) + 24,
+          gap: 20,
+        }}
+      >
+        {auth.isSignedIn && auth.user ? (
+          <>
+            <View collapsable={false} className="gap-1.5 rounded-[16px] bg-surface p-4">
+              <AppText className="text-base font-t3-semibold text-foreground">
+                <T>
+                  Signed in as <Var>{auth.user.username}</Var>
+                </T>
+              </AppText>
+              <AppText className="text-xs text-foreground-muted">{auth.serverUrl ?? ""}</AppText>
+              <View collapsable={false} className="mt-3">
+                <Button
+                  label={gt`Sign out`}
+                  tone="secondary"
+                  onPress={() => void handleSignOut()}
+                />
+              </View>
+            </View>
+
+            <View collapsable={false} className="min-h-[240px]">
+              <T3ConnectProfilePage />
+            </View>
+
+            {auth.user.role === "admin" ? (
+              <View collapsable={false} className="gap-3 rounded-[16px] bg-surface p-4">
+                <AppText className="text-sm font-t3-semibold text-foreground">
+                  <T>Add user account</T>
+                </AppText>
+                <ConnectionFormField
+                  label={gt`Username`}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={newAccountUsername}
+                  onChangeText={setNewAccountUsername}
+                  placeholder={gt`Username`}
+                />
+                <ConnectionFormField
+                  label={gt`Password`}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={newAccountPassword}
+                  onChangeText={setNewAccountPassword}
+                  placeholder={gt`Minimum 6 characters`}
+                />
+                {adminMessage ? (
+                  <AppText className="text-xs text-foreground-muted">{adminMessage}</AppText>
+                ) : null}
+                <Button
+                  label={creatingAccount ? gt`Creating...` : gt`Create user`}
+                  disabled={
+                    creatingAccount ||
+                    newAccountUsername.trim().length < 2 ||
+                    newAccountPassword.length < 6
+                  }
+                  onPress={() => void handleCreateUser()}
+                />
+              </View>
+            ) : null}
+          </>
         ) : (
-          <AuthView isDismissible={false} onHostBack={handleHostBack} />
-        )
-      ) : null}
+          <View collapsable={false} className="gap-4">
+            <AppText className="text-sm text-foreground-muted">
+              <T>
+                Enter your T4 Connect server IP or domain and sign in to automatically discover your
+                devices under the same account.
+              </T>
+            </AppText>
+
+            <ConnectionFormField
+              label={gt`Server address`}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              placeholder="https://relay.example.com or 203.0.113.10:8787"
+              value={serverUrl}
+              onChangeText={setServerUrl}
+            />
+
+            {showInsecureHint ? (
+              <AppText className="text-xs text-warning">
+                <T>
+                  Plain HTTP over a public IP sends credentials unencrypted. Prefer HTTPS with a
+                  domain or reverse proxy in production.
+                </T>
+              </AppText>
+            ) : null}
+
+            <ConnectionFormField
+              label={gt`Username`}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={gt`Enter your username`}
+              value={username}
+              onChangeText={setUsername}
+            />
+
+            <ConnectionFormField
+              label={gt`Password`}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={gt`Enter your password`}
+              value={password}
+              onChangeText={setPassword}
+            />
+
+            {error ? <AppText className="text-xs text-destructive">{error}</AppText> : null}
+
+            <Button
+              label={
+                submitting
+                  ? gt`Connecting...`
+                  : mode === "register"
+                    ? gt`Create account`
+                    : gt`Sign in`
+              }
+              disabled={submitting || !serverUrl.trim() || !username.trim() || !password}
+              onPress={() => void handleSignInSubmit()}
+            />
+
+            <Button
+              label={mode === "signin" ? gt`Register new account` : gt`Back to sign in`}
+              tone="text"
+              onPress={() => {
+                setError(null);
+                setMode(mode === "signin" ? "register" : "signin");
+              }}
+            />
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }

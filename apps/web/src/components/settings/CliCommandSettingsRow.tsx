@@ -62,7 +62,7 @@ export function CliCommandSettingsRow() {
   const installed = state.installedPath !== null;
   const description = state.shadowedBy
     ? resolve(
-        msg`Another t3 at ${{ path: state.shadowedBy }} runs first in a new terminal. Remove it to use T4 Code's.`,
+        msg`Another t4 at ${{ path: state.shadowedBy }} runs first in a new terminal. Remove it to use T4 Code's.`,
       )
     : !installed
       ? resolve(msg("Run T4 Code's CLI as `t4` from any terminal."))
@@ -100,8 +100,8 @@ export function CliCommandSettingsRow() {
             onClick={() => run(installed ? "uninstall" : "install")}
           >
             {installed
-              ? resolve(msg({ context: "verb, uninstalls the t3 command" })`Remove`)
-              : resolve(msg({ context: "verb, installs the t3 command" })`Install`)}
+              ? resolve(msg({ context: "verb, uninstalls the t4 command" })`Remove`)
+              : resolve(msg({ context: "verb, installs the t4 command" })`Install`)}
           </Button>
         </div>
       }

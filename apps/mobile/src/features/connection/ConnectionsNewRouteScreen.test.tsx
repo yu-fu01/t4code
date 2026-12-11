@@ -43,6 +43,17 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
+vi.mock("../cloud/selfHostedAuth", () => ({
+  useSelfHostedAuth: () => ({ isLoaded: false, isSignedIn: false, userId: null }),
+}));
+vi.mock("../cloud/publicConfig", () => ({
+  hasCloudPublicConfig: () => true,
+  resolveCloudPublicConfig: () => ({
+    clerk: { publishableKey: null, jwtTemplate: null },
+    relay: { url: null },
+    observability: { tracesUrl: null, tracesDataset: null, tracesToken: null },
+  }),
+}));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],

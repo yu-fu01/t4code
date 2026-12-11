@@ -28,6 +28,7 @@ import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/
 
 import { m } from "../i18n/messages";
 import { resolveCloudPublicConfig } from "./publicConfig";
+import { selfHostedSessionManager } from "./selfHostedAuth";
 import {
   finishRelayClientInstall,
   reportRelayClientInstallProgress,
@@ -35,7 +36,7 @@ import {
 } from "./relayClientInstallDialog";
 
 function relayUrl(): string | null {
-  return resolveCloudPublicConfig().relayUrl;
+  return selfHostedSessionManager.getActiveServerUrl() ?? resolveCloudPublicConfig().relayUrl;
 }
 
 export class CloudEnvironmentLinkError extends Schema.TaggedError<CloudEnvironmentLinkError>()(
@@ -173,8 +174,7 @@ function endpointOrigin(httpBaseUrl: string) {
   };
 }
 
-const MANAGED_ENDPOINT_PROVIDER_KIND =
-  "cloudflare_tunnel" satisfies RelayManagedEndpointProviderKind;
+const MANAGED_ENDPOINT_PROVIDER_KIND = "t3_relay" satisfies RelayManagedEndpointProviderKind;
 
 function ensureLinkedEnvironmentMatches(input: {
   readonly expectedEnvironmentId: string;
@@ -401,13 +401,16 @@ export const linkEnvironmentToCloud: (input: {
     });
   }
   const managedTunnelsEnabled = (input.mode ?? "managed") === "managed";
-  const providerKind = managedTunnelsEnabled
+  const providerKind: RelayManagedEndpointProviderKind = managedTunnelsEnabled
     ? MANAGED_ENDPOINT_PROVIDER_KIND
     : PUBLISH_ONLY_PROVIDER_KIND;
   const relayClient = yield* ManagedRelay.ManagedRelayClient;
   // The environment only signs a proof for the loopback origin this request reaches it on.
   const endpoint = yield* preparedEndpoint(input.target);
-  if (managedTunnelsEnabled) {
+  if (
+    managedTunnelsEnabled &&
+    (providerKind as RelayManagedEndpointProviderKind) === "cloudflare_tunnel"
+  ) {
     yield* ensureRelayClientAvailable(input.target.environmentId);
   }
 

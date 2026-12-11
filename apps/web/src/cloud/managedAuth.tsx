@@ -1,7 +1,7 @@
-import { useClerk } from "@clerk/react";
 import {
   createCloudAccountService,
   ManagedRelay,
+  type SelfHostedRelaySessionManager,
   setManagedRelaySession,
 } from "@t3tools/client-runtime/relay";
 import {
@@ -16,7 +16,8 @@ import { useEffect, type ReactNode } from "react";
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { resolveRelayClerkTokenOptions } from "./publicConfig";
+import { relayEnvironmentDiscovery } from "../state/relay";
+import { selfHostedSessionManager, useSelfHostedAuth } from "./selfHostedAuth";
 
 export function deactivateManagedRelayAuthentication(): void {
   setManagedRelaySession(appAtomRegistry, null);
@@ -30,13 +31,6 @@ export function activateManagedRelayAuthentication(
     accountId,
     readClerkToken,
   });
-}
-
-type ClerkInstance = ReturnType<typeof useClerk>;
-
-function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
-  return async () =>
-    clerk.session ? await clerk.session.getToken(resolveRelayClerkTokenOptions()) : null;
 }
 
 // A failed route removal fails the switch, so the next account never activates over the old routes.
@@ -56,19 +50,58 @@ async function cleanUpManagedRelayAccount(): Promise<void> {
   if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
 }
 
-const managedRelayAccountService = createCloudAccountService<ClerkInstance>({
+const managedRelayAccountService = createCloudAccountService<SelfHostedRelaySessionManager>({
   deactivate: deactivateManagedRelayAuthentication,
   detach: deactivateManagedRelayAuthentication,
   cleanUp: cleanUpManagedRelayAccount,
   activate: ({ source, accountId }) =>
-    activateManagedRelayAuthentication(accountId, clerkTokenReader(source)),
+    activateManagedRelayAuthentication(accountId, source.getValidAccessToken),
 });
 
+function SelfHostedPresenceSubscription() {
+  const { accountKey, isSignedIn, serverUrl } = useSelfHostedAuth();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the self-hosted relay SSE stream so newly online/offline devices refresh automatically
+  useEffect(() => {
+    if (!accountKey || !isSignedIn || !serverUrl || typeof EventSource === "undefined") {
+      return;
+    }
+    let closed = false;
+    let source: EventSource | null = null;
+
+    const triggerRefresh = () => {
+      void runAtomCommand(appAtomRegistry, relayEnvironmentDiscovery.refresh, undefined, {
+        reportFailure: false,
+        reportDefect: false,
+      });
+    };
+
+    void selfHostedSessionManager.getValidAccessToken().then((token) => {
+      if (closed || !token) return;
+      const url = `${serverUrl}/v1/events?token=${encodeURIComponent(token)}`;
+      source = new EventSource(url);
+      source.addEventListener("environment_online", triggerRefresh);
+      source.addEventListener("environment_offline", triggerRefresh);
+      source.addEventListener("environment_linked", triggerRefresh);
+      source.addEventListener("environment_unlinked", triggerRefresh);
+    });
+
+    return () => {
+      closed = true;
+      source?.close();
+    };
+  }, [accountKey, isSignedIn, serverUrl]);
+
+  return null;
+}
+
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
-  // ClerkProvider creates the Clerk instance and owns its lifetime, so the
-  // account service observes it for as long as this provider is mounted.
-  const clerk = useClerk();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches the Clerk instance to the managed relay account service for the provider's lifetime
-  useEffect(() => managedRelayAccountService.attach(clerk), [clerk]);
-  return children;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches the self-hosted relay session manager to the managed relay account service
+  useEffect(() => managedRelayAccountService.attach(selfHostedSessionManager), []);
+  return (
+    <>
+      <SelfHostedPresenceSubscription />
+      {children}
+    </>
+  );
 }

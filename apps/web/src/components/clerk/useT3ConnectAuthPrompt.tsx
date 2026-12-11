@@ -1,17 +1,9 @@
-import { useClerk } from "@clerk/react";
+import { openSelfHostedAuthDialog } from "../../cloud/selfHostedAuth";
 
-import { isElectron } from "../../env";
-import { resolveClerkSignInProps } from "./authRedirect";
-import { retryClerkLoad } from "./clerkLoadFailure";
-
+// oxlint-disable-next-line t3code/no-hookless-use-function -- compatibility hook kept for callers opening the auth dialog
 export function useT3ConnectAuthPrompt() {
-  const clerk = useClerk();
   const openAuthPrompt = () => {
-    if (clerk.status === "error") {
-      retryClerkLoad();
-      return;
-    }
-    clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron));
+    openSelfHostedAuthDialog("devices");
   };
   return { openAuthPrompt };
 }

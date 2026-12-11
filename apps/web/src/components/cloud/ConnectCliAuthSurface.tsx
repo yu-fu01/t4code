@@ -1,15 +1,10 @@
-import { useAuth, useClerk } from "@clerk/react";
 import { readConnectAuthorizeRequest } from "@t3tools/shared/connectAuth";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import {
-  buildConnectCliClerkAuthorizeUrl,
-  connectCliSignInRedirectUrl,
-} from "../../cloud/connectCliAuth";
-import { isElectron } from "../../env";
+import { buildConnectCliClerkAuthorizeUrl } from "../../cloud/connectCliAuth";
+import { openSelfHostedAuthDialog, useSelfHostedAuth } from "../../cloud/selfHostedAuth";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
-import { resolveClerkSignInProps } from "../clerk/authRedirect";
 import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
 
@@ -25,8 +20,7 @@ export function ConnectCliAuthorizeSurface() {
   const [request] = useState(() => readConnectAuthorizeRequest(new URL(window.location.href)));
   const gt = useGT();
   const m = useMessages();
-  const clerk = useClerk();
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useSelfHostedAuth();
   const loadFailed = useClerkLoadFailed();
   const signInOpened = useRef(false);
   const redirecting = useRef(false);
@@ -35,12 +29,7 @@ export function ConnectCliAuthorizeSurface() {
     if (!request) {
       return;
     }
-    clerk.openSignIn(
-      resolveClerkSignInProps(
-        connectCliSignInRedirectUrl(request, window.location.href),
-        isElectron,
-      ),
-    );
+    openSelfHostedAuthDialog("devices");
   };
   const openSignInOnLoad = useEffectEvent(openSignIn);
 

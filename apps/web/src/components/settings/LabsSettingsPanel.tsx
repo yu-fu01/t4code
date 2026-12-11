@@ -1,6 +1,6 @@
 import { msg } from "gt-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { useAuth } from "@clerk/react";
+import { useSelfHostedAuth } from "~/cloud/selfHostedAuth";
 import { Link } from "@tanstack/react-router";
 import {
   AgentFeedbackMode,
@@ -109,7 +109,7 @@ function BoringSidebarMultilineRow() {
 function GuestLinksRowWithSignIn() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn } = useSelfHostedAuth();
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   // `isSignedIn` is undefined until Clerk loads.
   if (isSignedIn !== false) return <GuestLinksRow />;
@@ -413,12 +413,12 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
   auto: msg("Automatic"),
 };
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
-  off: msg("Agents send no feedback to the T3 team."),
+  off: msg("Agents send no feedback to the T4 team."),
   "on-request": msg(
-    "When you ask, agents show you a short report about T4 Code and send it to the T3 team if you approve.",
+    "When you ask, agents show you a short report about T4 Code and send it to the T4 team if you approve.",
   ),
   auto: msg(
-    "Agents also report T4 Code problems they hit on their own, such as a T3 tool that failed.",
+    "Agents also report T4 Code problems they hit on their own, such as a T4 tool that failed.",
   ),
 };
 

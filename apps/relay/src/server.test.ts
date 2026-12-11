@@ -1,0 +1,690 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off extendsNativeError:off globalFetch:off
+// oxlint-disable t3code/no-wall-clock-in-tests -- integration tests verify live EdDSA/DPoP JWT expiry against real relay clock
+import * as NodeCrypto from "node:crypto";
+import * as NodeWS from "@effect/platform-node/NodeWS";
+import {
+  RelayAccessTokenType,
+  RelayDpopTokenExchangeGrantType,
+  RelayEnvironmentConnectScope,
+  RelayEnvironmentStatusScope,
+  RelayJwtSubjectTokenType,
+} from "@t3tools/contracts/relay";
+import {
+  computeDpopAccessTokenHash,
+  computeDpopJwkThumbprint,
+  type DpopPublicJwk,
+} from "@t3tools/shared/dpop";
+import {
+  RELAY_HEALTH_RESPONSE_TYP,
+  RELAY_LINK_PROOF_TYP,
+  RELAY_MINT_RESPONSE_TYP,
+} from "@t3tools/shared/relayJwt";
+import {
+  decodeTunnelFrame,
+  decodeTunnelJsonPayload,
+  decodeTunnelTextPayload,
+  encodeTunnelFrame,
+  encodeTunnelJsonFrame,
+  encodeTunnelTextFrame,
+  TUNNEL_FRAME_TYPE,
+  type TunnelHttpReqHead,
+  type TunnelWsOpen,
+} from "@t3tools/shared/relayTunnelProtocol";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { loadRelayServerConfig } from "./config.ts";
+import { signEdDsaJwt, verifyEdDsaJwtWithPem } from "./crypto.ts";
+import { createRelayServer, type RunningRelayServer } from "./server.ts";
+
+function makeTestDpopSigner() {
+  const { privateKey, publicKey } = NodeCrypto.generateKeyPairSync("ec", {
+    namedCurve: "prime256v1",
+  });
+  const exported = publicKey.export({ format: "jwk" }) as { x: string; y: string };
+  const publicJwk: DpopPublicJwk = { kty: "EC", crv: "P-256", x: exported.x, y: exported.y };
+  const thumbprint = computeDpopJwkThumbprint(publicJwk);
+
+  const signProof = (method: string, url: string, accessToken?: string): string => {
+    const header = Buffer.from(
+      JSON.stringify({ typ: "dpop+jwt", alg: "ES256", jwk: publicJwk }),
+      "utf8",
+    ).toString("base64url");
+    const payload = Buffer.from(
+      JSON.stringify({
+        htm: method.toUpperCase(),
+        htu: url,
+        jti: NodeCrypto.randomUUID(),
+        iat: Math.floor(Date.now() / 1000),
+        ...(accessToken ? { ath: computeDpopAccessTokenHash(accessToken) } : {}),
+      }),
+      "utf8",
+    ).toString("base64url");
+    const sig = NodeCrypto.sign("sha256", Buffer.from(`${header}.${payload}`, "utf8"), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    return `${header}.${payload}.${sig.toString("base64url")}`;
+  };
+
+  return { publicJwk, thumbprint, signProof };
+}
+
+describe("t4-relay self-hosted server", () => {
+  const servers: Array<RunningRelayServer> = [];
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    for (const fn of cleanups.splice(0)) {
+      await fn();
+    }
+    for (const srv of servers.splice(0)) {
+      await srv.stop();
+    }
+  });
+
+  async function startTestRelay() {
+    const config = {
+      ...loadRelayServerConfig({
+        T4_RELAY_HOST: "127.0.0.1",
+        T4_RELAY_PORT: "0",
+        T4_RELAY_DB_PATH: ":memory:",
+        T4_RELAY_ADMIN_USER: "admin",
+        T4_RELAY_ADMIN_PASSWORD: "admin-password-123",
+        T4_RELAY_REGISTRATION_MODE: "closed",
+      }),
+    };
+    const relay = createRelayServer(config);
+    servers.push(relay);
+    const listening = await relay.start();
+    return { relay, baseUrl: listening.url };
+  }
+
+  it("supports multi-account login, refresh rotation, logout, and admin user management", async () => {
+    const { baseUrl } = await startTestRelay();
+
+    const infoRes = await fetch(`${baseUrl}/v1/auth/info`);
+    expect(infoRes.status).toBe(200);
+    expect(await infoRes.json()).toMatchObject({
+      service: "t4-relay",
+      registrationMode: "closed",
+      providerKind: "t3_relay",
+    });
+
+    // Public registration is closed by default
+    const regRes = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "stranger", password: "password123" }),
+    });
+    expect(regRes.status).toBe(403);
+
+    // Admin login
+    const loginRes = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "admin-password-123" }),
+    });
+    expect(loginRes.status).toBe(200);
+    const adminLogin = (await loginRes.json()) as {
+      user: { id: string; username: string; role: string };
+      accessToken: string;
+      refreshToken: string;
+    };
+    expect(adminLogin.user.username).toBe("admin");
+    expect(adminLogin.user.role).toBe("admin");
+
+    // Admin creates a second user "alice"
+    const createRes = await fetch(`${baseUrl}/v1/admin/users`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ username: "alice", password: "alice-password" }),
+    });
+    expect(createRes.status).toBe(201);
+    const createdAlice = (await createRes.json()) as {
+      user: { id: string; username: string; role: string };
+    };
+    expect(createdAlice.user.username).toBe("alice");
+    expect(createdAlice.user.role).toBe("user");
+
+    // Alice can log in, refresh her token (old refresh token revoked), and cannot call admin routes
+    const aliceLoginRes = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "alice", password: "alice-password" }),
+    });
+    expect(aliceLoginRes.status).toBe(200);
+    const aliceLogin = (await aliceLoginRes.json()) as {
+      accessToken: string;
+      refreshToken: string;
+    };
+
+    const forbiddenAdmin = await fetch(`${baseUrl}/v1/admin/users`, {
+      headers: { authorization: `Bearer ${aliceLogin.accessToken}` },
+    });
+    expect(forbiddenAdmin.status).toBe(403);
+
+    const refreshRes = await fetch(`${baseUrl}/v1/auth/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: aliceLogin.refreshToken }),
+    });
+    expect(refreshRes.status).toBe(200);
+    const refreshed = (await refreshRes.json()) as { refreshToken: string };
+    expect(refreshed.refreshToken).not.toBe(aliceLogin.refreshToken);
+
+    // Reusing rotated refresh token fails
+    const replayRefresh = await fetch(`${baseUrl}/v1/auth/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: aliceLogin.refreshToken }),
+    });
+    expect(replayRefresh.status).toBe(401);
+
+    // Logout revokes active refresh token
+    await fetch(`${baseUrl}/v1/auth/logout`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: refreshed.refreshToken }),
+    });
+    const afterLogout = await fetch(`${baseUrl}/v1/auth/refresh`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: refreshed.refreshToken }),
+    });
+    expect(afterLogout.status).toBe(401);
+  });
+
+  it("links environments, isolates accounts, proxies HTTP+WS over reverse tunnel, and runs DPoP status/connect", async () => {
+    const { baseUrl } = await startTestRelay();
+    const wsBaseUrl = baseUrl.replace(/^http/, "ws");
+
+    // Log in as admin and create bob to verify strict account isolation
+    const adminLogin = (await (
+      await fetch(`${baseUrl}/v1/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin-password-123" }),
+      })
+    ).json()) as { user: { id: string }; accessToken: string };
+
+    await fetch(`${baseUrl}/v1/admin/users`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ username: "bob", password: "bob-password-123" }),
+    });
+    const bobLogin = (await (
+      await fetch(`${baseUrl}/v1/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "bob", password: "bob-password-123" }),
+      })
+    ).json()) as { accessToken: string };
+
+    // 1. Challenge + signed link proof from a simulated T4 Host environment
+    const challengeRes = await fetch(`${baseUrl}/v1/client/environment-link-challenges`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        notificationsEnabled: false,
+        liveActivitiesEnabled: false,
+        managedTunnelsEnabled: true,
+      }),
+    });
+    expect(challengeRes.status).toBe(200);
+    const { challenge } = (await challengeRes.json()) as { challenge: string };
+
+    const envKeys = NodeCrypto.generateKeyPairSync("ed25519");
+    const envPublicPem = envKeys.publicKey.export({ type: "spki", format: "pem" }).toString();
+    const envId = "env-workstation-1";
+    const nowSec = Math.floor(Date.now() / 1000);
+    const linkProof = signEdDsaJwt(envKeys.privateKey, RELAY_LINK_PROOF_TYP, {
+      iss: envId,
+      aud: baseUrl,
+      sub: envId,
+      jti: NodeCrypto.randomUUID(),
+      iat: nowSec,
+      exp: nowSec + 120,
+      challenge,
+      environmentId: envId,
+      environmentPublicKey: envPublicPem,
+      descriptor: {
+        environmentId: envId,
+        label: "MacBook Pro",
+        platform: { os: "darwin", arch: "arm64" },
+      },
+      endpoint: {
+        httpBaseUrl: "http://127.0.0.1:3773",
+        wsBaseUrl: "ws://127.0.0.1:3773",
+        providerKind: "t3_relay",
+      },
+      origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+      scopes: ["agent_activity_notifications", "managed_tunnels"],
+    });
+
+    const linkRes = await fetch(`${baseUrl}/v1/client/environment-links`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        proof: linkProof,
+        notificationsEnabled: false,
+        liveActivitiesEnabled: false,
+        managedTunnelsEnabled: true,
+      }),
+    });
+    expect(linkRes.status).toBe(200);
+    const linked = (await linkRes.json()) as {
+      ok: boolean;
+      endpoint: { httpBaseUrl: string; wsBaseUrl: string; providerKind: string };
+      endpointRuntime: { providerKind: string; connectorToken: string };
+      cloudMintPublicKey: string;
+    };
+    expect(linked.ok).toBe(true);
+    expect(linked.endpoint.providerKind).toBe("t3_relay");
+    expect(linked.endpoint.httpBaseUrl).toBe(`${baseUrl}/e/${envId}`);
+
+    // Admin discovers the environment; Bob sees an empty list
+    const adminEnvs = (await (
+      await fetch(`${baseUrl}/v1/environments`, {
+        headers: { authorization: `Bearer ${adminLogin.accessToken}` },
+      })
+    ).json()) as { environments: Array<{ environmentId: string }> };
+    expect(adminEnvs.environments.map((e) => e.environmentId)).toEqual([envId]);
+
+    const bobEnvs = (await (
+      await fetch(`${baseUrl}/v1/environments`, {
+        headers: { authorization: `Bearer ${bobLogin.accessToken}` },
+      })
+    ).json()) as { environments: Array<{ environmentId: string }> };
+    expect(bobEnvs.environments).toEqual([]);
+
+    // 2. Connect a simulated reverse tunnel that answers HTTP, WS, health, and mint-credential
+    const tunnelWs = new NodeWS.WebSocket(`${wsBaseUrl}/v1/tunnel/connect`, {
+      headers: {
+        authorization: `Bearer ${linked.endpointRuntime.connectorToken}`,
+        "x-t4-environment-id": envId,
+      },
+    });
+    cleanups.push(() => {
+      tunnelWs.close();
+    });
+    await new Promise<void>((resolve, reject) => {
+      tunnelWs.once("open", () => resolve());
+      tunnelWs.once("error", reject);
+    });
+
+    const pendingBodies = new Map<number, { head: TunnelHttpReqHead; chunks: Array<Uint8Array> }>();
+    tunnelWs.on("message", (raw, isBinary) => {
+      if (!isBinary) return;
+      const frame = decodeTunnelFrame(
+        raw instanceof Uint8Array ? raw : Buffer.from(raw as ArrayBuffer),
+      );
+      if (!frame) return;
+      if (frame.type === TUNNEL_FRAME_TYPE.HTTP_REQ_HEAD) {
+        const head = decodeTunnelJsonPayload<TunnelHttpReqHead>(frame.payload)!;
+        pendingBodies.set(frame.streamId, { head, chunks: [] });
+      } else if (frame.type === TUNNEL_FRAME_TYPE.HTTP_REQ_BODY) {
+        pendingBodies.get(frame.streamId)?.chunks.push(frame.payload);
+      } else if (frame.type === TUNNEL_FRAME_TYPE.HTTP_REQ_END) {
+        const req = pendingBodies.get(frame.streamId);
+        pendingBodies.delete(frame.streamId);
+        if (!req) return;
+        const bodyText = Buffer.concat(req.chunks).toString("utf8");
+        if (req.head.path === "/api/hello") {
+          const out = Buffer.from(JSON.stringify({ greeting: "hello-via-tunnel", echo: bodyText }));
+          tunnelWs.send(
+            encodeTunnelJsonFrame(TUNNEL_FRAME_TYPE.HTTP_RES_HEAD, frame.streamId, {
+              status: 200,
+              headers: [["content-type", "application/json"]],
+            }),
+          );
+          tunnelWs.send(encodeTunnelFrame(TUNNEL_FRAME_TYPE.HTTP_RES_BODY, frame.streamId, out));
+          tunnelWs.send(encodeTunnelFrame(TUNNEL_FRAME_TYPE.HTTP_RES_END, frame.streamId));
+        } else if (req.head.path === "/api/t3-connect/health") {
+          const { proof } = JSON.parse(bodyText) as { proof: string };
+          const verified = verifyEdDsaJwtWithPem<{ nonce: string; exp?: number; iat?: number }>(
+            linked.cloudMintPublicKey,
+            proof,
+          );
+          const now = Math.floor(Date.now() / 1000);
+          const descriptor = {
+            environmentId: envId,
+            label: "MacBook Pro",
+            platform: { os: "darwin", arch: "arm64" },
+          };
+          const checkedAt = new Date().toISOString();
+          const respProof = signEdDsaJwt(envKeys.privateKey, RELAY_HEALTH_RESPONSE_TYP, {
+            iss: envId,
+            aud: baseUrl,
+            sub: envId,
+            jti: NodeCrypto.randomUUID(),
+            iat: now,
+            exp: now + 60,
+            environmentId: envId,
+            requestNonce: verified!.nonce,
+            status: "online",
+            descriptor,
+            checkedAt,
+          });
+          const out = Buffer.from(
+            JSON.stringify({
+              environmentId: envId,
+              status: "online",
+              descriptor,
+              checkedAt,
+              proof: respProof,
+            }),
+          );
+          tunnelWs.send(
+            encodeTunnelJsonFrame(TUNNEL_FRAME_TYPE.HTTP_RES_HEAD, frame.streamId, {
+              status: 200,
+              headers: [["content-type", "application/json"]],
+            }),
+          );
+          tunnelWs.send(encodeTunnelFrame(TUNNEL_FRAME_TYPE.HTTP_RES_BODY, frame.streamId, out));
+          tunnelWs.send(encodeTunnelFrame(TUNNEL_FRAME_TYPE.HTTP_RES_END, frame.streamId));
+        } else if (req.head.path === "/api/t3-connect/mint-credential") {
+          const { proof } = JSON.parse(bodyText) as { proof: string };
+          const verified = verifyEdDsaJwtWithPem<{
+            nonce: string;
+            clientProofKeyThumbprint: string;
+            exp?: number;
+            iat?: number;
+          }>(linked.cloudMintPublicKey, proof);
+          const now = Math.floor(Date.now() / 1000);
+          const credential = "bootstrap-cred-xyz";
+          const expiresAt = new Date(Date.now() + 60_000).toISOString();
+          const respProof = signEdDsaJwt(envKeys.privateKey, RELAY_MINT_RESPONSE_TYP, {
+            iss: envId,
+            aud: baseUrl,
+            sub: envId,
+            jti: NodeCrypto.randomUUID(),
+            iat: now,
+            exp: now + 60,
+            environmentId: envId,
+            clientProofKeyThumbprint: verified!.clientProofKeyThumbprint,
+            requestNonce: verified!.nonce,
+            credential,
+          });
+          const out = Buffer.from(JSON.stringify({ credential, expiresAt, proof: respProof }));
+          tunnelWs.send(
+            encodeTunnelJsonFrame(TUNNEL_FRAME_TYPE.HTTP_RES_HEAD, frame.streamId, {
+              status: 200,
+              headers: [["content-type", "application/json"]],
+            }),
+          );
+          tunnelWs.send(encodeTunnelFrame(TUNNEL_FRAME_TYPE.HTTP_RES_BODY, frame.streamId, out));
+          tunnelWs.send(encodeTunnelFrame(TUNNEL_FRAME_TYPE.HTTP_RES_END, frame.streamId));
+        }
+      } else if (frame.type === TUNNEL_FRAME_TYPE.WS_OPEN) {
+        const open = decodeTunnelJsonPayload<TunnelWsOpen>(frame.payload)!;
+        if (open.path.startsWith("/ws")) {
+          tunnelWs.send(encodeTunnelJsonFrame(TUNNEL_FRAME_TYPE.WS_OPEN_OK, frame.streamId, {}));
+        }
+      } else if (frame.type === TUNNEL_FRAME_TYPE.WS_DATA_TEXT) {
+        const text = decodeTunnelTextPayload(frame.payload);
+        tunnelWs.send(
+          encodeTunnelTextFrame(TUNNEL_FRAME_TYPE.WS_DATA_TEXT, frame.streamId, `echo:${text}`),
+        );
+      }
+    });
+
+    // 3. Test proxied HTTP through /e/:envId/api/hello
+    const proxyHttpRes = await fetch(`${linked.endpoint.httpBaseUrl}/api/hello`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "ping-body",
+    });
+    expect(proxyHttpRes.status).toBe(200);
+    expect(await proxyHttpRes.json()).toEqual({
+      greeting: "hello-via-tunnel",
+      echo: "ping-body",
+    });
+
+    // 4. Test proxied WebSocket through /e/:envId/ws
+    const clientWs = new NodeWS.WebSocket(`${linked.endpoint.wsBaseUrl}/ws`);
+    cleanups.push(() => {
+      clientWs.close();
+    });
+    const wsReply = await new Promise<string>((resolve, reject) => {
+      clientWs.once("open", () => clientWs.send("hello-ws"));
+      clientWs.once("message", (data) => resolve(data.toString()));
+      clientWs.once("error", reject);
+    });
+    expect(wsReply).toBe("echo:hello-ws");
+
+    // 5. Test full DPoP token exchange + status + connect flow
+    const dpop = makeTestDpopSigner();
+    const tokenUrl = `${baseUrl}/v1/client/dpop-token`;
+    const form = new URLSearchParams({
+      grant_type: RelayDpopTokenExchangeGrantType,
+      subject_token: adminLogin.accessToken,
+      subject_token_type: RelayJwtSubjectTokenType,
+      requested_token_type: RelayAccessTokenType,
+      resource: baseUrl,
+      scope: `${RelayEnvironmentStatusScope} ${RelayEnvironmentConnectScope}`,
+      client_id: "t3-web",
+    });
+    const dpopTokenRes = await fetch(tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        dpop: dpop.signProof("POST", tokenUrl),
+      },
+      body: form.toString(),
+    });
+    expect(dpopTokenRes.status).toBe(200);
+    const { access_token: dpopAccessToken } = (await dpopTokenRes.json()) as {
+      access_token: string;
+    };
+
+    const statusUrl = `${baseUrl}/v1/environments/${envId}/status`;
+    const statusRes = await fetch(statusUrl, {
+      method: "POST",
+      headers: {
+        authorization: `DPoP ${dpopAccessToken}`,
+        dpop: dpop.signProof("POST", statusUrl, dpopAccessToken),
+      },
+    });
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as { status: string; environmentId: string };
+    expect(statusJson.status).toBe("online");
+    expect(statusJson.environmentId).toBe(envId);
+
+    const connectUrl = `${baseUrl}/v1/environments/${envId}/connect`;
+    const connectRes = await fetch(connectUrl, {
+      method: "POST",
+      headers: {
+        authorization: `DPoP ${dpopAccessToken}`,
+        dpop: dpop.signProof("POST", connectUrl, dpopAccessToken),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ clientProofKeyThumbprint: dpop.thumbprint }),
+    });
+    expect(connectRes.status).toBe(200);
+    const connectJson = (await connectRes.json()) as {
+      credential: string;
+      endpoint: { httpBaseUrl: string };
+    };
+    expect(connectJson.credential).toBe("bootstrap-cred-xyz");
+    expect(connectJson.endpoint.httpBaseUrl).toBe(`${baseUrl}/e/${envId}`);
+  });
+
+  it("serves the built-in admin WebUI and supports overview, settings, user updates, and session management", async () => {
+    const relay = createRelayServer(
+      loadRelayServerConfig({
+        T4_RELAY_HOST: "127.0.0.1",
+        T4_RELAY_PORT: "0",
+        T4_RELAY_DB_PATH: ":memory:",
+        T4_RELAY_ADMIN_USER: "root",
+        T4_RELAY_ADMIN_PASSWORD: "root-password-123",
+        T4_RELAY_REGISTRATION_MODE: "closed",
+      }),
+    );
+    const { url: baseUrl } = await relay.start();
+    cleanups.push(() => relay.stop());
+
+    // 1. Admin WebUI served at / and /admin with security headers
+    for (const path of ["/", "/admin"]) {
+      const uiRes = await fetch(`${baseUrl}${path}`);
+      expect(uiRes.status).toBe(200);
+      expect(uiRes.headers.get("content-type")).toContain("text/html");
+      expect(uiRes.headers.get("x-frame-options")).toBe("DENY");
+      const html = await uiRes.text();
+      expect(html).toContain("T4 Relay Console");
+    }
+
+    // 2. Admin login & overview
+    const adminLogin = (await (
+      await fetch(`${baseUrl}/v1/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          username: "root",
+          password: "root-password-123",
+          deviceLabel: "Admin Browser",
+        }),
+      })
+    ).json()) as { accessToken: string; user: { id: string } };
+
+    const overviewRes = await fetch(`${baseUrl}/v1/admin/overview`, {
+      headers: { authorization: `Bearer ${adminLogin.accessToken}` },
+    });
+    expect(overviewRes.status).toBe(200);
+    const overview = (await overviewRes.json()) as {
+      registrationMode: string;
+      totalUsers: number;
+      activeSessions: number;
+      onlineTunnels: number;
+    };
+    expect(overview.registrationMode).toBe("closed");
+    expect(overview.totalUsers).toBe(1);
+    expect(overview.activeSessions).toBe(1);
+    expect(overview.onlineTunnels).toBe(0);
+
+    // 3. Toggle registration mode via PATCH /v1/admin/settings
+    const closedRegRes = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "carol", password: "carol-password" }),
+    });
+    expect(closedRegRes.status).toBe(403);
+
+    const openSettingRes = await fetch(`${baseUrl}/v1/admin/settings`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ registrationMode: "open" }),
+    });
+    expect(openSettingRes.status).toBe(200);
+
+    const carolRegRes = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        username: "carol",
+        password: "carol-password",
+        deviceLabel: "Carol Laptop",
+      }),
+    });
+    expect(carolRegRes.status).toBe(201);
+    const carolAuth = (await carolRegRes.json()) as {
+      accessToken: string;
+      refreshToken: string;
+      user: { id: string; role: string };
+    };
+
+    // 4. Non-admin cannot access /v1/admin/*
+    const forbiddenOverview = await fetch(`${baseUrl}/v1/admin/overview`, {
+      headers: { authorization: `Bearer ${carolAuth.accessToken}` },
+    });
+    expect(forbiddenOverview.status).toBe(403);
+
+    // 5. Non-admin can inspect and revoke own sessions via /v1/auth/sessions
+    const carolSessions = (await (
+      await fetch(`${baseUrl}/v1/auth/sessions`, {
+        headers: { authorization: `Bearer ${carolAuth.accessToken}` },
+      })
+    ).json()) as { sessions: Array<{ id: string; deviceLabel: string | null }> };
+    expect(carolSessions.sessions).toHaveLength(1);
+    expect(carolSessions.sessions[0]?.deviceLabel).toBe("Carol Laptop");
+
+    // 6. Admin disables carol -> revokes sessions & blocks login; re-enabling + password reset works
+    const disableRes = await fetch(`${baseUrl}/v1/admin/users/${carolAuth.user.id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ disabled: true }),
+    });
+    expect(disableRes.status).toBe(200);
+
+    const disabledLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "carol", password: "carol-password" }),
+    });
+    expect(disabledLogin.status).toBe(401);
+
+    const resetAndEnable = await fetch(`${baseUrl}/v1/admin/users/${carolAuth.user.id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ disabled: false, password: "carol-new-password", role: "admin" }),
+    });
+    expect(resetAndEnable.status).toBe(200);
+    const updatedCarol = (await resetAndEnable.json()) as {
+      user: { role: string; disabled: boolean };
+    };
+    expect(updatedCarol.user.role).toBe("admin");
+    expect(updatedCarol.user.disabled).toBe(false);
+
+    const carolNewLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "carol", password: "carol-new-password" }),
+    });
+    expect(carolNewLogin.status).toBe(200);
+
+    // 7. Admin cannot disable or demote self
+    const selfDisable = await fetch(`${baseUrl}/v1/admin/users/${adminLogin.user.id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${adminLogin.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ disabled: true }),
+    });
+    expect(selfDisable.status).toBe(400);
+
+    // 8. Admin lists and revokes sessions
+    const allSessions = (await (
+      await fetch(`${baseUrl}/v1/admin/sessions`, {
+        headers: { authorization: `Bearer ${adminLogin.accessToken}` },
+      })
+    ).json()) as { sessions: Array<{ id: string; username: string }> };
+    expect(allSessions.sessions.length).toBeGreaterThanOrEqual(2);
+    const carolSession = allSessions.sessions.find((s) => s.username === "carol");
+    expect(carolSession).toBeDefined();
+    const revokeRes = await fetch(`${baseUrl}/v1/admin/sessions/${carolSession!.id}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${adminLogin.accessToken}` },
+    });
+    expect(revokeRes.status).toBe(200);
+  });
+});

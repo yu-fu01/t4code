@@ -51,7 +51,8 @@ function endpointLabel(
   environment: RelayClientEnvironmentRecord,
   resolve: MessageResolver,
 ): string {
-  return environment.endpoint.providerKind === "cloudflare_tunnel"
+  return environment.endpoint.providerKind === "cloudflare_tunnel" ||
+    environment.endpoint.providerKind === "t3_relay"
     ? resolve(msg("Managed tunnel"))
     : resolve(msg("Activity publishing only"));
 }
@@ -337,7 +338,7 @@ export function T3ConnectUserProfilePage() {
                 </EmptyTitle>
                 <EmptyDescription>
                   <T>
-                    Link an environment from its local Settings to make it available through T3
+                    Link an environment from its local Settings to make it available through T4
                     Connect.
                   </T>
                 </EmptyDescription>

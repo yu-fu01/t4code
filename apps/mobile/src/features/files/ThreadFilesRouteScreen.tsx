@@ -89,6 +89,15 @@ import {
 } from "./filePath";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
+import {
+  useWorkspaceFileDownload,
+  type WorkspaceFileDownloadState,
+} from "./useWorkspaceFileDownload";
+import {
+  WorkspaceFileDownloadBanner,
+  WorkspaceFileDownloadCard,
+} from "./WorkspaceFileDownloadCard";
+import { isBinaryDownloadOnlyFile } from "../../lib/attachmentDownload";
 
 function FilesBrowserHeader(props: {
   readonly projectName: string;
@@ -267,6 +276,17 @@ function FileContent(props: {
   readonly resolveVideoUri: () => Promise<string | null>;
   readonly fileContents: string | null;
   readonly fileError: string | null;
+  readonly fileSizeBytes: number | null;
+  readonly binaryDownloadOnly: boolean;
+  readonly download: {
+    readonly canDownload: boolean;
+    readonly isApk: boolean;
+    readonly state: WorkspaceFileDownloadState;
+    readonly startDownload: (options?: { readonly openAfterDownload?: boolean }) => void;
+    readonly cancelDownload: () => void;
+    readonly openDownloadedFile: () => void;
+    readonly shareDownloadedFile: () => void;
+  };
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly initialLine: number | null;
@@ -343,7 +363,39 @@ function FileContent(props: {
     return <WorkspaceFileWebPreview uri={props.previewUri} />;
   }
 
+  if (props.binaryDownloadOnly && props.download.canDownload) {
+    return (
+      <WorkspaceFileDownloadCard
+        fileName={basename(props.relativePath)}
+        relativePath={props.relativePath}
+        fileSizeBytes={props.fileSizeBytes}
+        isApk={props.download.isApk}
+        state={props.download.state}
+        onDownload={props.download.startDownload}
+        onCancel={props.download.cancelDownload}
+        onOpen={props.download.openDownloadedFile}
+        onShare={props.download.shareDownloadedFile}
+      />
+    );
+  }
+
   if (props.fileError && props.fileContents === null) {
+    if (props.download.canDownload) {
+      return (
+        <WorkspaceFileDownloadCard
+          fileName={basename(props.relativePath)}
+          relativePath={props.relativePath}
+          fileSizeBytes={props.fileSizeBytes}
+          isApk={props.download.isApk}
+          detail={props.fileError}
+          state={props.download.state}
+          onDownload={props.download.startDownload}
+          onCancel={props.download.cancelDownload}
+          onOpen={props.download.openDownloadedFile}
+          onShare={props.download.shareDownloadedFile}
+        />
+      );
+    }
     return (
       <View className="flex-1 items-center justify-center bg-sheet px-6">
         <EmptyState title={gt`File unavailable`} detail={props.fileError} />
@@ -666,6 +718,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const navigation = useNavigation();
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const contentTopInset = useContentTopInset();
   const { fileInspector } = useWorkspacePaneState();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const params = props.route.params;
@@ -734,12 +787,16 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         : defaultViewMode(relativePath);
   const resolvedActiveMode =
     isVideoFile || isAudioFile || isEpubFile ? "preview" : canPreview ? activeMode : "source";
+  const binaryDownloadOnly =
+    relativePath !== null && directoryPath === null && isBinaryDownloadOnlyFile(relativePath);
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
-  const needsFileContents = needsWorkspaceFileContents({
-    relativePath,
-    metadataKind: metadata.data?.kind,
-    activeMode: resolvedActiveMode,
-  });
+  const needsFileContents =
+    !binaryDownloadOnly &&
+    needsWorkspaceFileContents({
+      relativePath,
+      metadataKind: metadata.data?.kind,
+      activeMode: resolvedActiveMode,
+    });
   const fileQuery = useEnvironmentQuery(
     canReadFiles &&
       environmentId !== null &&
@@ -753,6 +810,14 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       : null,
   );
   const fileData = fileQuery.data as ProjectReadFileResult | null;
+  const fileSizeBytes = metadata.data?.byteLength ?? fileData?.byteLength ?? null;
+  const fileDownload = useWorkspaceFileDownload({
+    environmentId,
+    threadId,
+    cwd,
+    relativePath: directoryPath === null ? relativePath : null,
+    expectedBytes: fileSizeBytes,
+  });
   const [fileRefreshCount, setFileRefreshCount] = useState(0);
   const fullText = useFullFileText({
     environmentId,
@@ -779,8 +844,12 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const assetPreviewUri = assetPreview._tag === "Success" ? assetPreview.url : null;
   // The server reads only UTF-8. Like web, a file it rejects is decoded from its downloaded bytes,
   // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
+  // Skip large binary files (> 2 MB) so installers/archives fall straight through to the download card.
   const needsDecodedText =
-    isProjectReadFileError(fileQuery.failure) && fileQuery.failure.failure === "binary_file";
+    !binaryDownloadOnly &&
+    (fileSizeBytes === null || fileSizeBytes <= 2 * 1024 * 1024) &&
+    isProjectReadFileError(fileQuery.failure) &&
+    fileQuery.failure.failure === "binary_file";
   const decodedTextResource = useMemo<AssetResource | null>(() => {
     if (!needsDecodedText || targetPath === null || relativePath === null) return null;
     if (threadId !== null) {
@@ -995,6 +1064,21 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
                 ),
             } as const,
           ]),
+      fileDownload.canDownload
+        ? ({
+            id: "download-file",
+            title:
+              fileDownload.isApk && Platform.OS === "android"
+                ? gt`Download & Install`
+                : gt`Download file`,
+            icon: "tray.and.arrow.down",
+            inline: false,
+            onPress: () =>
+              void fileDownload.startDownload({
+                openAfterDownload: fileDownload.isApk && Platform.OS === "android",
+              }),
+          } as const)
+        : null,
       fileContents !== null
         ? ({
             id: "copy-contents",
@@ -1149,6 +1233,10 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   }
 
   const headerSubtitle = fileHeaderSubtitle(projectName, relativePath);
+  const showingDownloadCard =
+    fileDownload.canDownload &&
+    (binaryDownloadOnly ||
+      (!decodedTextPending && fileQuery.error !== null && fileContents === null));
 
   return withInspector(
     <View className="flex-1 bg-sheet">
@@ -1162,6 +1250,16 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         actions={fileMenuActions}
       />
       <ScreenContent>
+        {!showingDownloadCard ? (
+          <WorkspaceFileDownloadBanner
+            isApk={fileDownload.isApk}
+            state={fileDownload.state}
+            topInset={contentTopInset}
+            onCancel={fileDownload.cancelDownload}
+            onOpen={() => void fileDownload.openDownloadedFile()}
+            onShare={() => void fileDownload.shareDownloadedFile()}
+          />
+        ) : null}
         <FileContent
           key={previewKey}
           activeMode={resolvedActiveMode}
@@ -1175,6 +1273,17 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           resolveVideoUri={assetPreview.refresh}
           fileContents={fileContents}
           fileError={decodedTextPending ? null : fileQuery.error}
+          fileSizeBytes={fileSizeBytes}
+          binaryDownloadOnly={binaryDownloadOnly}
+          download={{
+            canDownload: fileDownload.canDownload,
+            isApk: fileDownload.isApk,
+            state: fileDownload.state,
+            startDownload: (options) => void fileDownload.startDownload(options),
+            cancelDownload: fileDownload.cancelDownload,
+            openDownloadedFile: () => void fileDownload.openDownloadedFile(),
+            shareDownloadedFile: () => void fileDownload.shareDownloadedFile(),
+          }}
           initialLine={targetLine}
           relativePath={relativePath}
           threadId={threadId}

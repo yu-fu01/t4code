@@ -14,12 +14,40 @@ import { AccessibilityInfo, Platform, ToastAndroid } from "react-native";
 import {
   downloadAndShareAttachment,
   downloadAttachmentForPreview,
+  downloadWorkspaceFile,
+  isAndroidPackageFile,
 } from "../../lib/attachmentDownload";
 import { mediaLibraryKind, saveToMediaLibrary } from "../../lib/saveToMediaLibrary";
 import { assetEnvironment } from "../../state/assets";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { fileChipShareSource, type FileChipTarget } from "./fileChipMenu";
+
+async function downloadAndShareOnAndroid(input: {
+  readonly url: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly signal: AbortSignal;
+  readonly sourceIdentifier: string;
+}) {
+  const downloaded = await downloadWorkspaceFile({
+    url: input.url,
+    name: input.name,
+    mimeType: input.mimeType,
+    signal: input.signal,
+  });
+  if (!downloaded || input.signal.aborted) return;
+  try {
+    const savedUri = await downloaded.saveToDownloads().catch(() => null);
+    if (isAndroidPackageFile(input.name)) {
+      await downloaded.openInSystemApp(savedUri);
+    } else {
+      await downloaded.share(input.signal, input.sourceIdentifier);
+    }
+  } finally {
+    downloaded.dispose();
+  }
+}
 
 export function useFileChipShare(
   environmentId: EnvironmentId,
@@ -78,12 +106,22 @@ export function useFileChipShare(
         }
         return;
       }
-      await downloadAndShareAttachment({
-        url,
-        attachment: source,
-        signal: request.signal,
-        sourceIdentifier,
-      });
+      if (Platform.OS === "android") {
+        await downloadAndShareOnAndroid({
+          url,
+          name: source.name,
+          mimeType: source.mimeType,
+          signal: request.signal,
+          sourceIdentifier,
+        });
+      } else {
+        await downloadAndShareAttachment({
+          url,
+          attachment: source,
+          signal: request.signal,
+          sourceIdentifier,
+        });
+      }
     })()
       .catch((error: unknown) => {
         if (!request.signal.aborted) {

@@ -1,0 +1,7 @@
+# Replace relay.example.com with your domain pointed at this VPS.
+# Caddy automatically provisions and renews a Let's Encrypt TLS certificate.
+relay.example.com {
+	reverse_proxy t4-relay:8787 {
+		flush_interval -1
+	}
+}

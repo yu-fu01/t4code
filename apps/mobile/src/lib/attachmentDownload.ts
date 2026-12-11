@@ -1,11 +1,18 @@
 import type { ChatFileAttachment } from "@t3tools/contracts";
-import type { Directory } from "expo-file-system";
+import type { Directory, DownloadProgress } from "expo-file-system";
 import type { SharingOptions } from "expo-sharing";
 import { msg } from "gt-react-native";
 
 import { m } from "../i18n/messages";
+import {
+  downloadMimeTypeFromFilename,
+  isAndroidPackageFile,
+  isBinaryDownloadOnlyFile,
+} from "./downloadFileType";
 import { beginForegroundHandoff } from "./foreground-handoff";
 import { uuidv4 } from "./uuid";
+
+export { downloadMimeTypeFromFilename, isAndroidPackageFile, isBinaryDownloadOnlyFile };
 
 const ATTACHMENT_DOWNLOAD_DIRECTORY = "t3-attachment-downloads";
 const DOWNLOAD_RETENTION_MS = 24 * 60 * 60_000;
@@ -344,5 +351,86 @@ export async function shareGeneratedAttachment(input: {
     return true;
   } finally {
     cached.preview.dispose();
+  }
+}
+
+export interface DownloadedWorkspaceFile {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly saveToDownloads: () => Promise<string | null>;
+  readonly openInSystemApp: (uriOverride?: string | null) => Promise<void>;
+  readonly share: (signal: AbortSignal, sourceIdentifier?: string) => Promise<void>;
+  readonly dispose: () => void;
+}
+
+export async function downloadWorkspaceFile(input: {
+  readonly url: string;
+  readonly name: string;
+  readonly mimeType?: string;
+  readonly signal: AbortSignal;
+  readonly onProgress?: (progress: DownloadProgress) => void;
+}): Promise<DownloadedWorkspaceFile | null> {
+  if (input.signal.aborted) return null;
+  const mimeType = input.mimeType ?? downloadMimeTypeFromFilename(input.name);
+  const { File } = await import("expo-file-system");
+  const cached = await createCachedAttachmentFile({ name: input.name, mimeType });
+  try {
+    if (input.signal.aborted) {
+      cached.preview.dispose();
+      return null;
+    }
+    await File.downloadFileAsync(input.url, cached.file, {
+      signal: input.signal,
+      ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+    });
+    if (input.signal.aborted) {
+      cached.preview.dispose();
+      return null;
+    }
+    const cleanMime = mimeType.split(";", 1)[0]?.trim() || "application/octet-stream";
+    return {
+      uri: cached.file.uri,
+      name: downloadFileName(input.name),
+      mimeType: cleanMime,
+      saveToDownloads: async () => {
+        const { Platform } = await import("react-native");
+        if (Platform.OS !== "android") return null;
+        const { requireNativeModule } = await import("expo");
+        return await requireNativeModule<{
+          saveFileToDownloads(uri: string, mimeType: string, name: string): Promise<string>;
+        }>("T3NativeControls").saveFileToDownloads(
+          cached.file.uri,
+          cleanMime,
+          downloadFileName(input.name),
+        );
+      },
+      openInSystemApp: async (uriOverride) => {
+        const { Platform } = await import("react-native");
+        if (Platform.OS !== "android") {
+          const controller = new AbortController();
+          await cached.preview.share(controller.signal);
+          return;
+        }
+        const { requireNativeModule } = await import("expo");
+        const endHandoff = beginForegroundHandoff();
+        try {
+          await requireNativeModule<{ openFile(uri: string, mimeType: string): Promise<void> }>(
+            "T3NativeControls",
+          ).openFile(uriOverride || cached.file.uri, cleanMime);
+          cached.retainAfterHandoff();
+        } finally {
+          endHandoff();
+        }
+      },
+      share: cached.preview.share,
+      dispose: cached.preview.dispose,
+    };
+  } catch (cause) {
+    cached.preview.dispose();
+    if (input.signal.aborted) return null;
+    throw new Error(m(msg("Could not download the file. Check the connection and try again.")), {
+      cause,
+    });
   }
 }

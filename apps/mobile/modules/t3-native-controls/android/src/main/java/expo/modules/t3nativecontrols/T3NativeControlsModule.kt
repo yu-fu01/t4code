@@ -55,13 +55,17 @@ class T3NativeControlsModule : Module() {
     AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
       check(filePreviewPromise == null) { "A document viewer is already open." }
       val activity = appContext.currentActivity ?: error("The app is not active.")
-      val file = File(URI(uri)).canonicalFile
-      require(file.isFile) { "The file is no longer available." }
-      val contentUri = FileProvider.getUriForFile(
-        activity,
-        "${activity.packageName}.FileSystemFileProvider",
-        file
-      )
+      val contentUri = if (uri.startsWith("content://")) {
+        Uri.parse(uri)
+      } else {
+        val file = File(URI(uri)).canonicalFile
+        require(file.isFile) { "The file is no longer available." }
+        FileProvider.getUriForFile(
+          activity,
+          "${activity.packageName}.FileSystemFileProvider",
+          file
+        )
+      }
       val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(contentUri, mimeType)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -72,6 +76,17 @@ class T3NativeControlsModule : Module() {
       } catch (error: Exception) {
         filePreviewPromise = null
         throw error
+      }
+    }
+
+    AsyncFunction("saveFileToDownloads").Coroutine { uri: String, mimeType: String, name: String ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          saveFileToMediaStoreDownloads(context, Uri.parse(uri), mimeType, name).toString()
+        } else {
+          saveFileToLegacyDownloads(context, Uri.parse(uri), name)
+        }
       }
     }
 
@@ -206,4 +221,55 @@ private fun saveToMediaLibrary(context: Context, source: Uri, mimeType: String, 
       null
     )
   }.onFailure { resolver.delete(target, null, null) }.getOrThrow()
+}
+
+// Android 10+ lets apps save downloaded files into Downloads without runtime storage permission.
+@RequiresApi(Build.VERSION_CODES.Q)
+private fun saveFileToMediaStoreDownloads(
+  context: Context,
+  source: Uri,
+  mimeType: String,
+  name: String
+): Uri {
+  val resolver = context.contentResolver
+  val values = ContentValues().apply {
+    put(MediaStore.Downloads.DISPLAY_NAME, name)
+    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/T4 Code")
+    put(MediaStore.Downloads.IS_PENDING, 1)
+  }
+  val target = resolver.insert(
+    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+    values
+  ) ?: error("Could not create the file in Downloads.")
+  runCatching {
+    val input = resolver.openInputStream(source) ?: error("The downloaded file is no longer available.")
+    input.use { from ->
+      val output = resolver.openOutputStream(target) ?: error("Could not write to Downloads.")
+      output.use { from.copyTo(it) }
+    }
+    resolver.update(
+      target,
+      ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+      null,
+      null
+    )
+  }.onFailure { resolver.delete(target, null, null) }.getOrThrow()
+  return target
+}
+
+@Suppress("DEPRECATION")
+private fun saveFileToLegacyDownloads(context: Context, source: Uri, name: String): String {
+  val downloadsDir = File(
+    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+    "T4 Code"
+  )
+  downloadsDir.mkdirs()
+  val target = File(downloadsDir, name)
+  val input = context.contentResolver.openInputStream(source)
+    ?: error("The downloaded file is no longer available.")
+  input.use { from ->
+    target.outputStream().use { from.copyTo(it) }
+  }
+  return Uri.fromFile(target).toString()
 }

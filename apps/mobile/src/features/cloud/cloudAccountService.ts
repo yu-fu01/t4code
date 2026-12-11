@@ -1,7 +1,7 @@
-import type { getClerkInstance } from "@clerk/expo";
 import {
   createCloudAccountService,
   ManagedRelay,
+  type SelfHostedRelaySessionManager,
   setManagedRelaySession,
 } from "@t3tools/client-runtime/relay";
 import {
@@ -25,9 +25,6 @@ import {
 } from "../agent-awareness/remoteRegistration";
 import { removeCloudEnvironments } from "./cloud-drafts";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
-import { resolveRelayClerkTokenOptions } from "./publicConfig";
-
-type ClerkInstance = ReturnType<typeof getClerkInstance>;
 
 export function deactivateCloudRelayAccount(): void {
   setAgentAwarenessRelayTokenProvider(null);
@@ -45,13 +42,8 @@ export function activateCloudRelayAccount(
   });
 }
 
-function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
-  return async () =>
-    clerk.session ? await clerk.session.getToken(resolveRelayClerkTokenOptions()) : null;
-}
-
 const cleanUpCloudAccount = async (
-  clerk: ClerkInstance,
+  source: SelfHostedRelaySessionManager,
   accountId: string | null,
   wasActive: boolean,
 ) => {
@@ -70,7 +62,7 @@ const cleanUpCloudAccount = async (
       ? [
           settleAsyncResult(() =>
             runtime.runPromiseExit(
-              unregisterAgentAwarenessDeviceForCurrentUser(clerkTokenReader(clerk)),
+              unregisterAgentAwarenessDeviceForCurrentUser(source.getValidAccessToken),
             ),
           ),
         ]
@@ -81,15 +73,12 @@ const cleanUpCloudAccount = async (
   }
 };
 
-export const cloudAccountService = createCloudAccountService<ClerkInstance>({
+export const cloudAccountService = createCloudAccountService<SelfHostedRelaySessionManager>({
   deactivate: deactivateCloudRelayAccount,
-  // Detaching is not a sign-out: the user is usually still signed in, so keep
-  // lock-screen activities and the persisted registration for the next attach.
   detach: () => {
     releaseAgentAwarenessRelayTokenProvider();
     setManagedRelaySession(appAtomRegistry, null);
   },
-  // A not-yet-presented onboarding request belongs to the account that left.
   onSignOutTransition: clearConnectOnboardingRequest,
   cleanUp: ({ source, accountId, wasActive }) => cleanUpCloudAccount(source, accountId, wasActive),
   prepare: async ({ source, accountId, isCurrent }) => {
@@ -101,8 +90,7 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
     await restoreCloudComposerDrafts(accountId);
   },
   activate: ({ source, accountId, isAccountTransition }) => {
-    activateCloudRelayAccount(accountId, clerkTokenReader(source));
-    // Issued after cleanup so the sheet never lists the previous account's environments.
+    activateCloudRelayAccount(accountId, source.getValidAccessToken);
     if (isAccountTransition) requestConnectOnboarding(accountId);
   },
 });

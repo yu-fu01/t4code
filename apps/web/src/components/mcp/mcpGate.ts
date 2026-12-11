@@ -63,7 +63,9 @@ export function resolveMcpGate(
     if (input.thisMachine) return { kind: "disconnected", relay: null };
     // T4 Connect checks only its own tunnels; a publish-only link's check always fails.
     const availability =
-      relay.status === "listed" && relay.endpoint?.providerKind === "cloudflare_tunnel"
+      relay.status === "listed" &&
+      (relay.endpoint?.providerKind === "cloudflare_tunnel" ||
+        relay.endpoint?.providerKind === "t3_relay")
         ? relay.availability
         : undefined;
     // A refresh empties the list first, so wait for it instead of flashing "Connect first".

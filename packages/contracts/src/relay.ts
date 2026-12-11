@@ -1449,3 +1449,5 @@ export const RelayApi = HttpApi.make("RelayApi")
     "Control-plane API for linking T3 environments, connecting authorized clients, and publishing agent activity.",
   );
 export type RelayApi = typeof RelayApi;
+
+export * from "./selfHostedRelay.ts";

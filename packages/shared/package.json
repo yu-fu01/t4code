@@ -280,6 +280,10 @@
       "types": "./src/relayUrl.ts",
       "import": "./src/relayUrl.ts"
     },
+    "./relayTunnelProtocol": {
+      "types": "./src/relayTunnelProtocol.ts",
+      "import": "./src/relayTunnelProtocol.ts"
+    },
     "./relayJwt": {
       "types": "./src/relayJwt.ts",
       "import": "./src/relayJwt.ts"

@@ -100,8 +100,23 @@ export function classifyReachability(
   if (connector === null) {
     return fail(
       "connector_not_running",
-      "The tunnel client (cloudflared) is not running.",
+      "The tunnel client is not running.",
       "Restart T4 Code. If it stays down, check the server log for relay client errors.",
+    );
+  }
+  if (connector.protocol === "ws-tunnel") {
+    if ((connector.readyConnections ?? 0) > 0) {
+      return {
+        status: "reachable",
+        checkedAt,
+        readyConnections: connector.readyConnections,
+        protocol: connector.protocol,
+      };
+    }
+    return fail(
+      "connector_not_ready",
+      "The self-hosted relay tunnel is connecting or reconnecting.",
+      "Check that your self-hosted relay server is reachable and running.",
     );
   }
   const status = endpoint?.kind === "status" ? endpoint.status : null;
@@ -371,7 +386,7 @@ const make = Effect.gen(function* () {
     );
     const connector = managedTunnelConfigured ? yield* runtime.inspectConnector : null;
     const endpoint =
-      connector?.hostname && connector.readyConnections !== 0
+      connector?.protocol !== "ws-tunnel" && connector?.hostname && connector.readyConnections !== 0
         ? yield* probeEndpoint(connector.hostname)
         : null;
     const facts: ReachabilityFacts = {
@@ -381,7 +396,11 @@ const make = Effect.gen(function* () {
       edgeReachable: null,
       exitNode: null,
     };
-    if (connector === null || (endpoint?.kind === "status" && endpoint.status === 200)) {
+    if (
+      connector === null ||
+      connector.protocol === "ws-tunnel" ||
+      (endpoint?.kind === "status" && endpoint.status === 200)
+    ) {
       return facts;
     }
     // Run only the probes classifyReachability can use for this endpoint result.

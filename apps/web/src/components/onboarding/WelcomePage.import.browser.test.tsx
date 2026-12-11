@@ -71,6 +71,10 @@ vi.mock(import("@clerk/react"), async (original) => ({
   ...(await original()),
   useAuth: (() => state.auth) as never,
 }));
+vi.mock(import("../../cloud/selfHostedAuth"), async (original) => ({
+  ...(await original()),
+  useSelfHostedAuth: (() => state.auth) as never,
+}));
 vi.mock(import("../clerk/clerkLoadFailure"), async (original) => ({
   ...(await original()),
   useClerkLoadFailed: () => false,
