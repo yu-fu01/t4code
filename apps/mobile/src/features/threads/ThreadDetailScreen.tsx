@@ -15,6 +15,12 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Dialog from "../../components/ui/Dialog";
+import {
+  deriveLatestRewindTarget,
+  findRevertCheckpoint,
+} from "@t3tools/client-runtime/state/thread-rewind";
+import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
+import { type RewindableMessage, rewindThreadToMessage } from "../../state/rewind-thread-message";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -24,6 +30,7 @@ import {
   useEnvironmentServerConfig,
   useThreadReportedModelSelection,
 } from "../../state/entities";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
@@ -652,6 +659,10 @@ function ThreadDetailBody(
     anyRunStop?.background && props.selectedThread.pendingBackgroundTasks.length === 0
       ? null
       : anyRunStop;
+  const revertCheckpoint = useAtomCommand(threadEnvironment.revertCheckpoint, {
+    reportFailure: false,
+  });
+  const [rewindingThread, setRewindingThread] = useState(false);
   const forceStopThread = useAtomCommand(orchestrationEnvironment.forceStopThread, {
     reportFailure: false,
   });
@@ -1525,6 +1536,93 @@ function ThreadDetailBody(
     }
   };
 
+  const threadStructure = useQuietThreadStructure(props.selectedThreadDetailRef);
+  const rewindProjection = threadStructure?.projection ?? null;
+  const supportsConversationRollback =
+    props.serverConfig?.providers.find(
+      (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
+    )?.supportsConversationRollback !== false;
+  const rewindTarget =
+    props.canOperateThread &&
+    supportsConversationRollback &&
+    !isProviderSubagent &&
+    !composerSlotHidden &&
+    !props.isSavingQueuedEdit &&
+    !rewindingThread &&
+    props.dispatchingMessageId === null &&
+    props.composerDraftKey === selectedThreadKey
+      ? deriveLatestRewindTarget({
+          projection: rewindProjection,
+          hasMoreHistory: props.historyControls?.hasMoreHistory === true,
+        })
+      : null;
+  const rewindFiles =
+    rewindTarget === null || rewindProjection === null || !props.selectedThread.worktreePath
+      ? null
+      : rewindFileRestore({
+          projection: rewindProjection,
+          checkpoint: findRevertCheckpoint(rewindProjection, rewindTarget.turnCount),
+          taskFolder: undefined,
+        });
+
+  const rewindToMessage = async (message: RewindableMessage, restoreFiles: boolean) => {
+    const threadRef = props.selectedThreadDetailRef;
+    if (rewindTarget === null || threadRef === null) return;
+    const scope = threadScope.current.signal;
+    setRewindingThread(true);
+    const rewound = await settlePromise(() =>
+      rewindThreadToMessage({
+        threadRef,
+        turnCount: rewindTarget.turnCount,
+        restoreFiles,
+        message,
+        revertCheckpoint,
+      }),
+    );
+    setRewindingThread(false);
+    if (AsyncResult.isFailure(rewound)) {
+      Dialog.alert(
+        gt`Could not edit message`,
+        errorDisplayMessage(squashAtomCommandFailure(rewound), m) ?? gt`Please try again.`,
+      );
+      return;
+    }
+    if (rewound.value.length > 0) {
+      Dialog.alert(
+        gt`Some repositories were not rewound`,
+        gt`${{ repositories: rewound.value.join(", ") }} had no snapshot from before this message, so the changes stay. Check the uncommitted changes there.`,
+      );
+    }
+    if (!scope.aborted) composerEditorRef.current?.focus();
+  };
+
+  const handleRewindToMessage = (message: RewindableMessage) => {
+    if (rewindTarget === null) return;
+    void Haptics.selectionAsync();
+    Dialog.alert(
+      gt`Edit from here?`,
+      rewindFiles === null
+        ? gt`Rewind chat to before this message. Your prompt and attachments return to the composer.`
+        : gt`Rewind chat to before this message. Your prompt and attachments return to the composer. “Revert files too” also undoes the agent's file changes.`,
+      [
+        { text: gt`Cancel`, style: "cancel" },
+        ...(rewindFiles === "files"
+          ? [
+              {
+                text: gt`Revert files too`,
+                style: "destructive" as const,
+                onPress: () => void rewindToMessage(message, true),
+              },
+            ]
+          : []),
+        {
+          text: gt`Revert and keep changes`,
+          onPress: () => void rewindToMessage(message, false),
+        },
+      ],
+    );
+  };
+
   const collapseComposer = () => {
     composerEditorRef.current?.blur();
   };
@@ -1716,6 +1814,8 @@ function ThreadDetailBody(
                         ? null
                         : handleEditPendingMessage
                     }
+                    rewindMessageId={rewindTarget?.messageId ?? null}
+                    onRewindToMessage={handleRewindToMessage}
                     contentPresentation={props.contentPresentation}
                     threadTitle={props.selectedThread.title}
                     latestRun={props.activityRun}

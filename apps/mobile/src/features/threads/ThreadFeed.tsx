@@ -236,6 +236,7 @@ import {
   type MediaVideoPreviewSource,
 } from "../../lib/videoPreviewSource";
 import { CopyTextButton } from "./CopyTextButton";
+import type { RewindableMessage } from "../../state/rewind-thread-message";
 import { Menu } from "../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
@@ -448,6 +449,9 @@ export interface ThreadFeedProps {
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
+  /** The sent message that "Edit from here" can rewind to; null when no rewind is possible. */
+  readonly rewindMessageId?: MessageId | null;
+  readonly onRewindToMessage?: (message: RewindableMessage) => void;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
@@ -2103,6 +2107,8 @@ function renderFeedEntry(
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
+    | "rewindMessageId"
+    | "onRewindToMessage"
     | "threadId"
     | "workspaceRoot"
     | "worktreeSetup"
@@ -2793,6 +2799,17 @@ function renderFeedEntry(
                       props.onEditPendingMessage(entry.pendingMessage);
                     }
                   }}
+                >
+                  <SymbolView name="pencil" size={14} tintColor={iconSubtleColor} />
+                </Pressable>
+              ) : null}
+              {props.onRewindToMessage && props.rewindMessageId === message.id ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={m(msg("Edit from here"))}
+                  hitSlop={8}
+                  className="size-7 items-center justify-center"
+                  onPress={() => props.onRewindToMessage?.(message)}
                 >
                   <SymbolView name="pencil" size={14} tintColor={iconSubtleColor} />
                 </Pressable>
@@ -4035,6 +4052,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     worktreeSetup: props.worktreeSetup,
     preparingWorktree: props.preparingWorktree,
     dispatchingMessageId: props.dispatchingMessageId,
+    rewindMessageId: props.rewindMessageId ?? null,
     unsettledTurnId,
     copiedRowId,
     expandedWorkGroups,
@@ -4872,6 +4890,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             setupDetailsOpen,
             onOpenSetupDetails: openSetupDetails,
             onEditPendingMessage: props.onEditPendingMessage,
+            rewindMessageId: props.rewindMessageId ?? null,
+            onRewindToMessage: props.onRewindToMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             onCiteAssistantText: props.onCiteAssistantText,
             threadId: props.threadId,

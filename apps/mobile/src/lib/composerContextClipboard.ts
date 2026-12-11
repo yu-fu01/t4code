@@ -3,7 +3,11 @@ import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
   type ComposerContextClipboardFragment,
+  type ChatAttachment,
+  type ChatImageAttachment,
   type ComposerContextRecord,
+  type ImageContextRecord,
+  type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -37,6 +41,7 @@ import {
 import { referencedComposerContext, reidentifyComposerContext } from "./composerContext";
 import { uuidv4 } from "./uuid";
 import {
+  type ComposerDraftContent,
   findLocalComposerClipboardAttachment,
   waitForComposerDraftsLoaded,
 } from "../state/use-composer-drafts";
@@ -196,8 +201,81 @@ export async function importComposerContextClipboard(
   }
 }
 
+/**
+ * Copies a sent message back into draft content for editing: its context records under fresh
+ * ids and every attachment downloaded to a new local file. Any failed download rejects.
+ */
+export async function importSentMessageContent(input: {
+  readonly text: string;
+  readonly context: OrchestrationMessageContext | undefined;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly environmentId: EnvironmentId;
+  readonly signal: AbortSignal;
+}): Promise<ComposerDraftContent> {
+  const selected = referencedComposerContext(input.text, input.context);
+  const imported = reidentifyComposerContext(input.text, selected?.records ?? [], uuidv4);
+  const attachments: DraftComposerAttachment[] = [];
+  const records: ComposerContextRecord[] = [];
+  const boundAttachmentIds = new Set<string>();
+  try {
+    for (const record of imported.context.records) {
+      if (!("attachmentId" in record)) {
+        records.push(record);
+        continue;
+      }
+      boundAttachmentIds.add(record.attachmentId);
+      const file = await importAttachment(record, input.environmentId, input.signal);
+      attachments.push(file);
+      records.push({ ...record, attachmentId: file.id });
+    }
+    for (const attachment of input.attachments) {
+      if (boundAttachmentIds.has(attachment.id)) continue;
+      const binding = { attachmentId: attachment.id, name: attachment.name };
+      const restored = isImageAttachment(attachment)
+        ? {
+            ...binding,
+            kind: "image" as const,
+            mimeType: attachment.mimeType,
+            ...(attachment.source ? { source: attachment.source } : {}),
+          }
+        : attachment.type === "file"
+          ? { ...binding, kind: "file" as const, mimeType: attachment.mimeType }
+          : null;
+      if (restored === null) {
+        throw new Error(m(msg("This message has an attachment that cannot be restored.")));
+      }
+      attachments.push(await importAttachment(restored, input.environmentId, input.signal));
+    }
+    checkAborted(input.signal);
+    return {
+      text: imported.text,
+      ...(records.length > 0 ? { context: { version: 1 as const, records } } : {}),
+      attachments,
+    };
+  } catch (error) {
+    await Promise.all(
+      attachments.map((attachment) =>
+        attachment.fileUri
+          ? removePersistedComposerAttachmentFile(attachment.fileUri)
+          : Promise.resolve(),
+      ),
+    );
+    throw error;
+  }
+}
+
+// ChatUnknownAttachment's `type: string` keeps a plain comparison from narrowing.
+function isImageAttachment(attachment: ChatAttachment): attachment is ChatImageAttachment {
+  return attachment.type === "image";
+}
+
+type AttachmentImport = Pick<
+  Extract<ComposerContextRecord, { attachmentId: string }>,
+  "kind" | "attachmentId" | "name" | "mimeType"
+> & { readonly source?: ImageContextRecord["source"] };
+
 async function importAttachment(
-  record: Extract<ComposerContextRecord, { attachmentId: string }>,
+  record: AttachmentImport,
   environmentId: EnvironmentId,
   signal: AbortSignal,
 ): Promise<DraftComposerAttachment> {
@@ -263,7 +341,7 @@ async function importAttachment(
 }
 
 async function persistImportedAttachment(
-  record: Extract<ComposerContextRecord, { attachmentId: string }>,
+  record: AttachmentImport,
   uri: string,
   signal: AbortSignal,
 ): Promise<DraftComposerAttachment> {
