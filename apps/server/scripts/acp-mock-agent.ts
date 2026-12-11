@@ -1374,8 +1374,8 @@ const program = Effect.gen(function* () {
                 type: "search",
                 query: "t3 code",
                 sources: [
-                  { type: "url", url: "https://t3.codes" },
-                  { type: "url", url: "https://t3.codes" },
+                  { type: "url", url: "https://t4code.example" },
+                  { type: "url", url: "https://t4code.example" },
                   { type: "url", url: "https://github.com/pingdotgg/t3code" },
                 ],
               },
@@ -1386,15 +1386,15 @@ const program = Effect.gen(function* () {
           {
             sessionUpdate: "tool_call_update",
             toolCallId: "grok-web-fetch",
-            title: "Fetch: https://t3.codes",
+            title: "Fetch: https://t4code.example",
             kind: "fetch",
             status: "completed",
-            rawInput: { variant: "WebFetch", url: "https://t3.codes" },
+            rawInput: { variant: "WebFetch", url: "https://t4code.example" },
             rawOutput: {
               type: "WebFetch",
-              Content: { url: "https://t3.codes", content: "T3 Code page" },
+              Content: { url: "https://t4code.example", content: "T4 Code page" },
             },
-            content: [{ type: "content", content: { type: "text", text: "T3 Code page" } }],
+            content: [{ type: "content", content: { type: "text", text: "T4 Code page" } }],
           },
           {
             sessionUpdate: "tool_call_update",
@@ -1831,7 +1831,7 @@ const program = Effect.gen(function* () {
             status: "completed",
             rawOutput: {
               exitCode: 0,
-              stdout: '{ "name": "t3" }',
+              stdout: '{ "name": "t4" }',
               stderr: "",
             },
           },

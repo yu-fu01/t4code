@@ -6,7 +6,7 @@ import { acpMcpContext, acpUnnamedTextEndsInsideCode } from "./adapter.ts";
 
 describe("acpMcpContext", () => {
   it("reaches gateway-routed servers over the stdio bridge when the agent takes no HTTP", () => {
-    const endpoint = "http://127.0.0.1:3773/mcp";
+    const endpoint = "http://127.0.0.1:3874/mcp";
     const context = acpMcpContext(
       {
         environmentId: EnvironmentId.make("environment"),
@@ -31,14 +31,14 @@ describe("acpMcpContext", () => {
           fingerprint: "",
         },
       },
-      { command: "/usr/bin/t3", entrypoint: undefined },
+      { command: "/usr/bin/t4", entrypoint: undefined },
       true,
       undefined,
       undefined,
     );
     const bridged = context.servers.find((server) => server.name === "notes");
     expect(bridged).toMatchObject({
-      command: "/usr/bin/t3",
+      command: "/usr/bin/t4",
       env: expect.arrayContaining([
         { name: "T3_ACP_MCP_ENDPOINT", value: `${endpoint}/up/notes` },
         { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer session" },

@@ -340,7 +340,7 @@ private enum AttachmentPicker {
   private static func cacheRoot() throws -> URL {
     try FileManager.default
       .url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-      .appendingPathComponent("t3code", isDirectory: true)
+      .appendingPathComponent("t4code", isDirectory: true)
   }
 
   private static func attachmentDirectory() throws -> URL {

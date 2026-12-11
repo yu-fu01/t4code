@@ -37,7 +37,7 @@ describe("isEntrypoint", () => {
     () => {
       const dir = makeTempDir();
       const real = NodePath.join(dir, "bin.mjs");
-      const link = NodePath.join(dir, "t3");
+      const link = NodePath.join(dir, "t4");
       NodeFS.writeFileSync(real, "");
       NodeFS.symlinkSync(real, link);
 
@@ -75,7 +75,7 @@ describe("isEntrypoint", () => {
         ].join("\n"),
       );
 
-      const cliArgs = ["serve", "--host", "127.0.0.1", "--port", "3773", "--help"];
+      const cliArgs = ["serve", "--host", "127.0.0.1", "--port", "3874", "--help"];
       const result = NodeChildProcess.spawnSync(
         process.execPath,
         ["--import", NodeURL.pathToFileURL(probePath).href, binPath, ...cliArgs],
@@ -93,7 +93,7 @@ describe("isEntrypoint", () => {
         comm: string;
         cmdline: string[];
       };
-      expect(proc.comm).toBe("t3");
+      expect(proc.comm).toBe("t4");
       expect(proc.cmdline.slice(-cliArgs.length - 1)).toEqual([binPath, ...cliArgs]);
       expect(proc.cmdline.join(" ")).toMatch(/ serve --host 127\.0\.0\.1 --port \d+/);
     } finally {

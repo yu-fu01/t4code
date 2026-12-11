@@ -145,7 +145,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3874" } })),
       ),
     ),
   ),
@@ -284,7 +284,7 @@ it.effect(
           NodeServices.layer,
           NodeCrypto.layer,
           NetService.layer,
-          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3874" } })),
         ),
       ),
     ),
@@ -586,9 +586,9 @@ it.live("resolves a path inside a git worktree of the project's repository to th
     yield* fileSystem.writeFileString(path.join(repo, "pkg", "index.ts"), "export {};\n");
     yield* git(repo, ["init", "--quiet", "-b", "main"]);
     yield* commitAll(repo);
-    yield* git(repo, ["worktree", "add", "--quiet", "-b", "t3/8ff64c24", worktree]);
+    yield* git(repo, ["worktree", "add", "--quiet", "-b", "t4/8ff64c24", worktree]);
     yield* git(repo, ["worktree", "add", "--quiet", "-b", "feature", feature]);
-    yield* git(feature, ["worktree", "add", "--quiet", "-b", "t3/1a2b3c4d", featureWorktree]);
+    yield* git(feature, ["worktree", "add", "--quiet", "-b", "t4/1a2b3c4d", featureWorktree]);
 
     const project = (id: string, workspaceRoot: string) => ({
       id: ProjectId.make(id),

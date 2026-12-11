@@ -134,14 +134,14 @@ describe("tailscale", () => {
     const status = JSON.stringify({
       TCP: {
         "443": { HTTPS: true },
-        "7000": { TCPForward: "127.0.0.1:3773" },
-        "7001": { TCPForward: "127.0.0.2:3773" },
+        "7000": { TCPForward: "127.0.0.1:3874" },
+        "7001": { TCPForward: "127.0.0.2:3874" },
         "80": { TCPForward: "unix:/run/app.sock" },
       },
       Web: {
         "box.tailnet.ts.net:443": {
           Handlers: {
-            "/t3": { Proxy: "http://127.0.0.1:3773" },
+            "/t4": { Proxy: "http://127.0.0.1:3874" },
             "/dashboard": { Proxy: "http://127.0.0.1:9000" },
           },
         },
@@ -149,25 +149,25 @@ describe("tailscale", () => {
         "box.tailnet.ts.net:10000": {
           Handlers: {
             // Another service on another loopback address, and one on the other family.
-            "/a": { Proxy: "http://127.0.0.2:3773" },
-            "/b": { Proxy: "http://[::1]:3773" },
-            "/c": { Proxy: "http://192.168.1.5:3773" },
-            "/d": { Proxy: "http://0.0.0.0:3773" },
-            "/e": { Proxy: "http://[::ffff:127.0.0.1]:3773" },
-            "/f": { Proxy: "http://localhost:3773" },
+            "/a": { Proxy: "http://127.0.0.2:3874" },
+            "/b": { Proxy: "http://[::1]:3874" },
+            "/c": { Proxy: "http://192.168.1.5:3874" },
+            "/d": { Proxy: "http://0.0.0.0:3874" },
+            "/e": { Proxy: "http://[::ffff:127.0.0.1]:3874" },
+            "/f": { Proxy: "http://localhost:3874" },
             // Shorthand Tailscale expands when it proxies.
-            "/g": { Proxy: "3773" },
-            "/h": { Proxy: "localhost:3773" },
-            "/i": { Proxy: "http://[::]:3773" },
+            "/g": { Proxy: "3874" },
+            "/h": { Proxy: "localhost:3874" },
+            "/i": { Proxy: "http://[::]:3874" },
             // A name can resolve to any address, the bound one included.
-            "/j": { Proxy: "http://ip6-localhost:3773" },
+            "/j": { Proxy: "http://ip6-localhost:3874" },
             // Go resolves these as names; a WHATWG URL rejects the first and rewrites the second.
-            "/k": { Proxy: "http://box.1:3773" },
-            "/l": { Proxy: "http://127.1:3773" },
+            "/k": { Proxy: "http://box.1:3874" },
+            "/l": { Proxy: "http://127.1:3874" },
             "/m": { Proxy: "unix:/run/app.sock" },
             // Credentials before the host, and IPv6 written out in full, still dial here.
-            "/n": { Proxy: "http://user:pass@127.0.0.1:3773" },
-            "/o": { Proxy: "http://[0:0:0:0:0:ffff:7f00:1]:3773" },
+            "/n": { Proxy: "http://user:pass@127.0.0.1:3874" },
+            "/o": { Proxy: "http://[0:0:0:0:0:ffff:7f00:1]:3874" },
             "/p": { Proxy: "http://127.0.0.1:03773" },
           },
         },
@@ -175,17 +175,17 @@ describe("tailscale", () => {
       Services: {
         "svc:t3": {
           Web: {
-            "t3.tailnet.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3773" } } },
+            "t3.tailnet.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3874" } } },
           },
         },
       },
       Foreground: {
-        session1: { TCP: { "9000": { TCPForward: "localhost:3773" } } },
+        session1: { TCP: { "9000": { TCPForward: "localhost:3874" } } },
       },
     });
-    assert.deepEqual(parseTailscaleServeRoutesTo(status, { host: "127.0.0.1", port: 3773 }), [
+    assert.deepEqual(parseTailscaleServeRoutesTo(status, { host: "127.0.0.1", port: 3874 }), [
       { servePort: 7000 },
-      { servePort: 443, mount: "/t3", host: "box.tailnet.ts.net" },
+      { servePort: 443, mount: "/t4", host: "box.tailnet.ts.net" },
       // `localhost` and `[::]` can dial either loopback, so they might be another service's.
       ...(
         [
@@ -220,18 +220,18 @@ describe("tailscale", () => {
       ),
       [{ servePort: 443, mount: "/", host: "box" }],
     );
-    assert.deepEqual(parseTailscaleServeRoutesTo("{}", { host: "127.0.0.1", port: 3773 }), []);
-    assert.deepEqual(parseTailscaleServeRoutesTo("null", { host: "127.0.0.1", port: 3773 }), []);
-    assert.isUndefined(parseTailscaleServeRoutesTo("not json", { host: "127.0.0.1", port: 3773 }));
+    assert.deepEqual(parseTailscaleServeRoutesTo("{}", { host: "127.0.0.1", port: 3874 }), []);
+    assert.deepEqual(parseTailscaleServeRoutesTo("null", { host: "127.0.0.1", port: 3874 }), []);
+    assert.isUndefined(parseTailscaleServeRoutesTo("not json", { host: "127.0.0.1", port: 3874 }));
   });
 
   it("finds what holds a Serve port's root", () => {
-    const target = { host: "127.0.0.1", port: 3773 };
+    const target = { host: "127.0.0.1", port: 3874 };
     const status = JSON.stringify({
       TCP: { "8443": { TCPForward: "127.0.0.1:22" } },
       Web: {
         "box.tailnet.ts.net:443": {
-          Handlers: { "/": { Proxy: "http://127.0.0.1:3773" }, "/x": { Proxy: "9000" } },
+          Handlers: { "/": { Proxy: "http://127.0.0.1:3874" }, "/x": { Proxy: "9000" } },
         },
         "old.tailnet.ts.net:443": { Handlers: { "/": { Proxy: "http://[::1]:4000" } } },
         "box.tailnet.ts.net:10000": { Handlers: { "/": { Proxy: "http://127.0.0.1:4001" } } },
@@ -322,7 +322,7 @@ describe("tailscale", () => {
     });
 
     return Effect.gen(function* () {
-      const exit = yield* ensureTailscaleServe({ localPort: 3773 }).pipe(
+      const exit = yield* ensureTailscaleServe({ localPort: 3874 }).pipe(
         Effect.provide(layer),
         Effect.exit,
       );
@@ -359,17 +359,17 @@ describe("tailscale", () => {
             if (args[args.length - 1] === "off") {
               currentRoot = null;
             } else {
-              currentRoot = "http://127.0.0.1:3773";
+              currentRoot = "http://127.0.0.1:3874";
             }
             return { stdout: "" };
           }),
           Layer.mock(NetService.NetService, {
-            hasListenerOnHost: (port) => Effect.succeed(port === 9000 ? otherLive : port === 3773),
+            hasListenerOnHost: (port) => Effect.succeed(port === 9000 ? otherLive : port === 3874),
           }),
         );
 
         const scope = yield* Scope.make("sequential");
-        yield* manageTailscaleServe({ localPort: 3773, servePort: 8443 }).pipe(
+        yield* manageTailscaleServe({ localPort: 3874, servePort: 8443 }).pipe(
           Scope.provide(scope),
           Effect.provide(layer),
         );
@@ -378,7 +378,7 @@ describe("tailscale", () => {
 
         otherLive = false;
         yield* TestClock.adjust(Duration.seconds(30));
-        assert.equal(currentRoot, "http://127.0.0.1:3773");
+        assert.equal(currentRoot, "http://127.0.0.1:3874");
 
         yield* Scope.close(scope, Exit.void);
         assert.isNull(currentRoot);

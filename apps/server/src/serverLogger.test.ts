@@ -152,7 +152,7 @@ describe("ServerLoggerLive", () => {
 
   describe("startup pairing URL", () => {
     const pairingToken = "PAIRTOKEN7Q4K9";
-    const pairingUrl = `http://localhost:3773/pair#token=${pairingToken}`;
+    const pairingUrl = `http://localhost:3874/pair#token=${pairingToken}`;
     const announce = announceStartupPairingUrl(pairingUrl).pipe(
       Effect.andThen(logBrowserAutoOpenUnavailable),
     );
@@ -180,7 +180,7 @@ describe("ServerLoggerLive", () => {
         yield* openStartupBrowser.pipe(
           Effect.provide(
             Layer.mergeAll(
-              layerConfig({ host: "localhost", port: 3773 }),
+              layerConfig({ host: "localhost", port: 3874 }),
               Layer.mock(EnvironmentAuth.EnvironmentAuth)({
                 issueStartupPairingUrl: (baseUrl) =>
                   Effect.succeed(`${baseUrl}/pair#token=${pairingToken}`),
@@ -193,7 +193,7 @@ describe("ServerLoggerLive", () => {
         );
 
         // Another OS account can read a launcher's command line, so the token stays off it.
-        assert.deepStrictEqual(launched, ["http://localhost:3773"]);
+        assert.deepStrictEqual(launched, ["http://localhost:3874"]);
         const printed = (yield* TestConsole.logLines).map((line) =>
           Array.isArray(line) ? line.join(" ") : String(line),
         );

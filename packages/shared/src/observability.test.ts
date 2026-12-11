@@ -307,7 +307,7 @@ describe("observability", () => {
         const url = "/ws?wsTicket=ticket-secret&dpop=proof-secret&clientSurface=web";
 
         yield* Effect.annotateCurrentSpan({
-          "url.full": `http://127.0.0.1:3773${url}`,
+          "url.full": `http://127.0.0.1:3874${url}`,
           "url.query": url.slice(4),
         }).pipe(
           Effect.withSpan("GET", { kind: "server" }),
@@ -407,7 +407,7 @@ describe("OtlpHeadersFromString", () => {
     {
       name: "decodes percent-encoded values",
       input: "authorization=Basic%20abc%3D%3D,x-tenant=t3",
-      expected: { authorization: "Basic abc==", "x-tenant": "t3" },
+      expected: { authorization: "Basic abc==", "x-tenant": "t4" },
     },
     {
       name: "keeps literal equals signs inside a value",

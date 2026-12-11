@@ -32,7 +32,7 @@ describe("hasCloudPublicConfig", () => {
       },
     );
 
-    it.each(["http://localhost:3773", "https://machine.example.ts.net"])(
+    it.each(["http://localhost:3874", "https://machine.example.ts.net"])(
       "disables production auth on private browser origins: %s",
       (origin) => {
         vi.stubGlobal("window", { location: new URL(origin) });

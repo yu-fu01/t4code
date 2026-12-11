@@ -168,7 +168,7 @@ describe("browser API CORS", () => {
         new Request("https://backend.example/api/environment", {
           method: "OPTIONS",
           headers: {
-            origin: "https://app.t3.codes",
+            origin: "https://app.t4code.example",
             "access-control-request-method": "GET",
             "access-control-request-headers": [
               ORCHESTRATION_PROTOCOL_HEADER,
@@ -196,7 +196,7 @@ describe("browser API CORS", () => {
       const getResponse = await handler(
         new Request("https://backend.example/api/environment", {
           method: "GET",
-          headers: { origin: "https://app.t3.codes" },
+          headers: { origin: "https://app.t4code.example" },
         }),
       );
       expect(getResponse.headers.get("access-control-expose-headers")?.toLowerCase()).toContain(
@@ -418,7 +418,7 @@ describe("desktop readiness proof", () => {
           (query: string) =>
             Effect.promise(() =>
               handler(
-                new Request(`http://172.20.84.98:3773${DESKTOP_READINESS_PROOF_PATH}${query}`),
+                new Request(`http://172.20.84.98:3874${DESKTOP_READINESS_PROOF_PATH}${query}`),
               ),
             ),
       ),

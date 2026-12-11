@@ -39,8 +39,8 @@ depends=(
   'zlib'
 )
 optdepends=('openai-codex: use the system-installed Codex CLI')
-provides=("t3code=$pkgver")
-conflicts=('t3code')
+provides=("t4code=$pkgver")
+conflicts=('t4code')
 options=('!debug' '!strip')
 
 _appimage="T3-Code-${pkgver}-${CARCH/aarch64/arm64}.AppImage"
@@ -77,7 +77,7 @@ package() {
 # to keep /opt/t3code-bin/usr/lib etc. out of terminal and agent shells (#28993).
 exec env APPDIR=/opt/t3code-bin /opt/t3code-bin/AppRun "$@"
 EOF
-  ln -s t3code "$pkgdir/usr/bin/t3-code-desktop"
+  ln -s t3code "$pkgdir/usr/bin/t4-code-desktop"
 
   # Icon lookup only sees sizes registered in hicolor's index.theme (max 512x512).
   local icon size_dir
@@ -89,16 +89,16 @@ EOF
 
   install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/t3code.desktop" <<'EOF'
 [Desktop Entry]
-Name=T3 Code
+Name=T4 Code
 Comment=Desktop control surface for local coding agents
 Exec=t3code %U
 TryExec=t3code
 Terminal=false
 Type=Application
 Icon=t3code
-StartupWMClass=com.t3tools.T3Code
+StartupWMClass=com.example.T4Code
 Categories=Development;
-MimeType=x-scheme-handler/t3code;
+MimeType=x-scheme-handler/t4code;
 EOF
 
   install -Dm644 "$srcdir/${pkgname}-${pkgver}-LICENSE" \

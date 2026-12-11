@@ -5,8 +5,8 @@ import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from
 
 describe("buildPairingUrl", () => {
   it("uses HTTP for a schemeless IP address", () => {
-    expect(buildPairingUrl("192.168.1.100:3773", "pairing-token")).toBe(
-      "http://192.168.1.100:3773/#token=pairing-token",
+    expect(buildPairingUrl("192.168.1.100:3874", "pairing-token")).toBe(
+      "http://192.168.1.100:3874/#token=pairing-token",
     );
   });
 
@@ -35,7 +35,7 @@ describe("extractPairingUrlFromQrPayload", () => {
   it("unwraps mobile deep links that carry an encoded pairing url", () => {
     expect(
       extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
+        "t4code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
       ),
     ).toBe("https://remote.example.com/pair#token=pairing-token");
   });
@@ -45,7 +45,7 @@ describe("parsePairingUrl", () => {
   it("reads hosted pairing links into backend host fields", () => {
     expect(
       parsePairingUrl(
-        "https://app.t3.codes/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%2F#token=pairing-token",
+        "https://app.t4code.example/pair?host=https%3A%2F%2Fdesktop.tailnet.ts.net%2F#token=pairing-token",
       ),
     ).toEqual({
       host: "https://desktop.tailnet.ts.net",

@@ -114,7 +114,7 @@ function tool(
 const T3_MCP_SERVER_ALIASES = new Set([
   "t3-code",
   "t3_code",
-  "t3code",
+  "t4code",
   "t3-code-direct",
   "t3_code_direct",
 ]);

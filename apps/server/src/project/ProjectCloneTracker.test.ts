@@ -19,7 +19,7 @@ import { ProjectConflictError } from "./ProjectService.ts";
 const projectId = ProjectId.make("project-1");
 const startInput = {
   projectId,
-  title: "t3code",
+  title: "t4code",
   createdAt: "2026-01-01T00:00:00.000Z",
   remoteUrl: "git@github.com:octocat/t3code.git",
   destinationPath: "/workspace/t3code",

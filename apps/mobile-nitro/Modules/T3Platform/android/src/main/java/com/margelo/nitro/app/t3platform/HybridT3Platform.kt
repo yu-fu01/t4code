@@ -292,7 +292,7 @@ class HybridT3Platform : HybridT3PlatformSpec() {
   override fun copyText(text: String) {
     mainHandler.post {
       val manager = AndroidHost.context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-      manager?.setPrimaryClip(ClipData.newPlainText("T3 Code", text))
+      manager?.setPrimaryClip(ClipData.newPlainText("T4 Code", text))
     }
   }
 
@@ -614,7 +614,7 @@ class HybridT3Platform : HybridT3PlatformSpec() {
       if (parts.isEmpty() || parts.any { it == "." || it == ".." }) {
         throw IllegalArgumentException("Invalid cache path $path")
       }
-      val base = File(AndroidHost.context.cacheDir, "t3code")
+      val base = File(AndroidHost.context.cacheDir, "t4code")
       return parts.fold(base) { acc, segment -> File(acc, segment) }
     }
 
@@ -650,7 +650,7 @@ class HybridT3Platform : HybridT3PlatformSpec() {
 }
 
 private object AndroidStartupPrefetch {
-  private const val CATALOG_KEY = "t3code.connection-catalog.v1"
+  private const val CATALOG_KEY = "t4code.connection-catalog.v1"
   private const val PREFETCH_TTL_MS = 5_000L
   private const val MAX_PREFETCH_HOSTS = 4
 

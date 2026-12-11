@@ -174,7 +174,7 @@ it.effect("preserves older loaded messages across a same-sequence linked snapsho
 );
 
 describe("connectLinkedEnvironment", () => {
-  const lan = "http://192.168.1.20:3773";
+  const lan = "http://192.168.1.20:3874";
   const tailnet = "https://vm.tail.ts.net";
   const target = {
     environmentId: EnvironmentId.make("environment-vm"),

@@ -131,7 +131,7 @@ it.effect.each([
       module: "ChildProcess",
       method: "spawn",
     });
-    const target = "http://localhost:3773";
+    const target = "http://localhost:3874";
     const spawned: ChildProcess.StandardCommand[] = [];
     yield* ExternalLauncher.ExternalLauncher.use((launcher) => launcher.launchBrowser(target)).pipe(
       Effect.provide(

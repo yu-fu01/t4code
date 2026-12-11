@@ -98,7 +98,7 @@ it.effect.each([
         mode: "web",
         cwd: "/bootstrap-project",
         host: "localhost",
-        port: 3773,
+        port: 3874,
         devUrl: undefined,
         noBrowser: true,
         startupPresentation: "browser",
@@ -217,7 +217,7 @@ it.effect.each([
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(HttpServer.HttpServer)({
-        address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+        address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3874),
       }),
     );
     yield* Effect.gen(function* () {

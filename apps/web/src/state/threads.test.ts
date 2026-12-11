@@ -150,8 +150,8 @@ function primaryEntry(
       target: new PrimaryConnectionTarget({
         environmentId,
         label: "Local",
-        httpBaseUrl: "http://127.0.0.1:3773",
-        wsBaseUrl: "ws://127.0.0.1:3773/ws",
+        httpBaseUrl: "http://127.0.0.1:3874",
+        wsBaseUrl: "ws://127.0.0.1:3874/ws",
       }),
       profile: Option.none(),
       enabled: true,

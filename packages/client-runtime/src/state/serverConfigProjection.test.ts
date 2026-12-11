@@ -307,7 +307,7 @@ describe("applyServerConfigProjection discoveryUpdated", () => {
         settings,
         availableEditors: [],
         remoteOpenTargets: [],
-        directEndpoints: [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
+        directEndpoints: [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3874/" }],
       } as unknown as ServerConfig,
       latestEvent: {} as ServerConfigStreamEvent,
       source: "live" as const,

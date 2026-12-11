@@ -143,13 +143,13 @@ it.effect(
     // (serve_v2.go removeWebServe), and `serve --tcp=<port> off` drops that port's forward.
     const close = (answers: Answers, offCalls: Array<ReadonlyArray<string>> = []) => {
       const web: Web = answers.web ?? {
-        "box.tailnet.ts.net:443": { "/": "http://127.0.0.1:3773" },
+        "box.tailnet.ts.net:443": { "/": "http://127.0.0.1:3874" },
       };
       const tcp = answers.tcp ?? {};
       const currentName = answers.currentName ?? "box.tailnet.ts.net";
       return ManagedLimits.closeTailscaleServeTo(desktopAndLocal, {
         host: "127.0.0.1",
-        port: 3773,
+        port: 3874,
       }).pipe(
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
@@ -255,21 +255,21 @@ it.effect(
     return Effect.gen(function* () {
       // A route that shares the port with this server's stays, as does one to another loopback
       // address on the same port; a TCP forward here goes too.
-      for (const mount of ["/t3", "/"]) {
+      for (const mount of ["/t4", "/"]) {
         const web: Web = {
           "box.tailnet.ts.net:443": {
-            [mount]: "http://127.0.0.1:3773",
+            [mount]: "http://127.0.0.1:3874",
             "/dashboard": "http://127.0.0.1:9000",
-            "/other": "http://127.0.0.2:3773",
+            "/other": "http://127.0.0.2:3874",
           },
         };
-        const tcp: Record<string, string> = { "7000": "127.0.0.1:3773" };
+        const tcp: Record<string, string> = { "7000": "127.0.0.1:3874" };
         const offCalls: Array<ReadonlyArray<string>> = [];
         yield* close({ web, tcp }, offCalls);
         assert.deepEqual(web, {
           "box.tailnet.ts.net:443": {
             "/dashboard": "http://127.0.0.1:9000",
-            "/other": "http://127.0.0.2:3773",
+            "/other": "http://127.0.0.2:3874",
           },
         });
         assert.deepEqual(tcp, {});
@@ -281,7 +281,7 @@ it.effect(
       // `off` acts on the current name: a route under a former one is left, with how to clear it,
       // while one under the current name goes even if a former name has routes too.
       const renamed: Web = {
-        "old.tailnet.ts.net:443": { "/": "http://127.0.0.1:3773" },
+        "old.tailnet.ts.net:443": { "/": "http://127.0.0.1:3874" },
         "new.tailnet.ts.net:443": { "/": "http://127.0.0.1:9000" },
       };
       const renamedOffCalls: Array<ReadonlyArray<string>> = [];
@@ -297,7 +297,7 @@ it.effect(
       );
       const current: Web = {
         "old.tailnet.ts.net:443": { "/": "http://127.0.0.1:9000" },
-        "new.tailnet.ts.net:443": { "/": "http://127.0.0.1:3773" },
+        "new.tailnet.ts.net:443": { "/": "http://127.0.0.1:3874" },
       };
       yield* close({ web: current, currentName: "new.tailnet.ts.net" });
       assert.deepEqual(current, {
@@ -307,7 +307,7 @@ it.effect(
       // A `localhost` target might reach another service on the other loopback, so it stays.
       const localhostOffCalls: Array<ReadonlyArray<string>> = [];
       const localhost = yield* close(
-        { web: { "box.tailnet.ts.net:443": { "/": "http://localhost:3773" } } },
+        { web: { "box.tailnet.ts.net:443": { "/": "http://localhost:3874" } } },
         localhostOffCalls,
       ).pipe(Effect.flip);
       assert.deepEqual(localhostOffCalls, []);
@@ -325,12 +325,12 @@ it.effect(
         stdout: JSON.stringify({
           Foreground: {
             session1: {
-              Web: { "box:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3773" } } } },
+              Web: { "box:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3874" } } } },
             },
           },
           Services: {
             "svc:t3": {
-              Web: { "t3:443": { Handlers: { "/t3": { Proxy: "http://127.0.0.1:3773" } } } },
+              Web: { "t3:443": { Handlers: { "/t4": { Proxy: "http://127.0.0.1:3874" } } } },
             },
           },
         }),
@@ -342,7 +342,7 @@ it.effect(
       assert.include(owned.message, 'stop the "tailscale serve" command that runs it');
       assert.include(
         owned.message,
-        '"tailscale serve --service=svc:t3 --https=443 --set-path=/t3 off"',
+        '"tailscale serve --service=svc:t3 --https=443 --set-path=/t4 off"',
       );
       // An answer that cannot be read might hide a mapping, so the server does not start.
       const dialFailure = (reason: string) =>
@@ -371,7 +371,7 @@ it.effect(
       const spawnFailing = (tag: "NotFound" | "PermissionDenied") =>
         ManagedLimits.closeTailscaleServeTo(desktopAndLocal, {
           host: "127.0.0.1",
-          port: 3773,
+          port: 3874,
         }).pipe(
           Effect.provideService(
             ChildProcessSpawner.ChildProcessSpawner,
@@ -386,7 +386,7 @@ it.effect(
       // Node throws this instead when PATH ends in a file.
       yield* ManagedLimits.closeTailscaleServeTo(desktopAndLocal, {
         host: "127.0.0.1",
-        port: 3773,
+        port: 3874,
       }).pipe(
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
@@ -398,7 +398,7 @@ it.effect(
       // Effect's spawner types that throw.
       yield* ManagedLimits.closeTailscaleServeTo(desktopAndLocal, {
         host: "127.0.0.1",
-        port: 3773,
+        port: 3874,
       }).pipe(
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
@@ -423,7 +423,7 @@ it.effect(
         Effect.flip,
       );
       assert.deepEqual(heldOffCalls, []);
-      assert.include(held.message, "while it cannot bind 127.0.0.1:3773");
+      assert.include(held.message, "while it cannot bind 127.0.0.1:3874");
     }).pipe(Effect.provideService(NetService.NetService, portFree));
   },
 );

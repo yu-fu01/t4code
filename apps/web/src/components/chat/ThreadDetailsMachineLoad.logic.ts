@@ -33,7 +33,7 @@ export interface HostStorageSummary {
     readonly totalBytes: number;
     readonly usedPercent: number;
   };
-  readonly primarySource: "t3" | "disks";
+  readonly primarySource: "t4" | "disks";
   /** All mounted local disks reported by the server, sorted with T3 storage first. */
   readonly disks: ReadonlyArray<HostDiskEntry>;
   readonly totalAllBytes: number;
@@ -79,7 +79,7 @@ export function summarizeHostStorage(
         totalBytes: diskTotal,
         usedPercent: percentUsed(primaryUsed, diskTotal),
       },
-      primarySource: "t3",
+      primarySource: "t4",
       disks,
       totalAllBytes,
       freeAllBytes,

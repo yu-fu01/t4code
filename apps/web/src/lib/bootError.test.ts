@@ -15,11 +15,11 @@ const notOnPath = (launcherPath: string | null): DesktopCliCommandState => ({
 
 describe("resolveTriageCommand", () => {
   it("prefers t3 on PATH, then the desktop launcher", async () => {
-    const onPath = { ...notOnPath("/home/me/.t3/bin/t3"), onPath: true };
-    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe("t3 triage");
+    const onPath = { ...notOnPath("/home/me/.t4/bin/t4"), onPath: true };
+    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe("t4 triage");
     await expect(
-      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t3/bin/t3"))),
-    ).resolves.toBe("/home/me/.t3/bin/t3 triage");
+      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t4/bin/t4"))),
+    ).resolves.toBe("/home/me/.t4/bin/t4 triage");
   });
 });
 
@@ -35,14 +35,14 @@ const environment: BootErrorEnvironment = {
 describe("buildErrorReport", () => {
   it("drops hosts and tokens from URLs in the error", () => {
     const error = new TypeError(
-      "Failed to fetch dynamically imported module: http://studio.tail1234.ts.net:3773/assets/a.js?pair=SECRET#token=SECRET",
+      "Failed to fetch dynamically imported module: http://studio.tail1234.ts.net:3874/assets/a.js?pair=SECRET#token=SECRET",
       {
         cause: new Error(
-          "ws://studio.tail1234.ts.net:3773/ws?token=SECRET closed, main-a.js?sig=SECRET",
+          "ws://studio.tail1234.ts.net:3874/ws?token=SECRET closed, main-a.js?sig=SECRET",
         ),
       },
     );
-    error.stack = `TypeError: ${error.message}\n    at http://studio.tail1234.ts.net:3773/src/main.tsx?t=1:10:5`;
+    error.stack = `TypeError: ${error.message}\n    at http://studio.tail1234.ts.net:3874/src/main.tsx?t=1:10:5`;
     const report = buildErrorReport(error, environment);
     expect(report).not.toContain("SECRET");
     expect(report).not.toContain("tail1234");

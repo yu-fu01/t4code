@@ -71,7 +71,7 @@ const idleAwarenessRelay = AgentAwarenessRelay.AgentAwarenessRelay.of({
 });
 
 const idleHttpServer = HttpServer.HttpServer.of({
-  address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+  address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3874),
   serve: (() => Effect.void) as HttpServer.HttpServer["Service"]["serve"],
 });
 
@@ -298,11 +298,11 @@ describe("releaseManagedTunnelOnShutdown", () => {
           challenge,
           relayIssuer,
           endpoint: {
-            httpBaseUrl: "http://127.0.0.1:3773",
-            wsBaseUrl: "ws://127.0.0.1:3773",
+            httpBaseUrl: "http://127.0.0.1:3874",
+            wsBaseUrl: "ws://127.0.0.1:3874",
             providerKind: "manual",
           },
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3874 },
         });
         const environmentKeys =
           yield* EnvironmentKeys.getOrCreateEnvironmentKeyPairFromSecretStore(store);
@@ -343,7 +343,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
       values.delete(CLOUD_CLI_DESIRED_LINK_SECRET);
 
-      expect(yield* link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773")).toBeNull();
+      expect(yield* link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3874")).toBeNull();
       expect(requests).toEqual([]);
       expect(applyConfigCalls).toEqual([]);
     }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests }));
@@ -430,7 +430,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773")).toMatchObject({
+      expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3874")).toMatchObject({
         status: "ready",
       });
       expect(requests).toHaveLength(1);
@@ -447,7 +447,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         ).toMatchObject({
           cloudUserId: "user-123",
           tunnelId: "existing-tunnel",
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3874 },
         });
       }
       expect(applyConfigCalls).toHaveLength(1);
@@ -519,7 +519,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773")).toEqual({
+      expect(yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3874")).toEqual({
         status: "revoked",
       });
       expect((yield* link.linkState()).linkRevoked).toBe(true);
@@ -595,7 +595,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
       expect((yield* link.linkState()).linkRevoked).toBe(revoked && !partialDrop);
       const relink = Effect.gen(function* () {
         if (startup) {
-          yield* link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3773");
+          yield* link.reconcileDesiredLinkIfStillDesired("http://127.0.0.1:3874");
         } else {
           yield* link.applyRelayConfig({
             relayUrl: "https://relay.example.test",
@@ -647,8 +647,8 @@ describe("releaseManagedTunnelOnShutdown", () => {
             cloudUserId: "user-456",
             environmentId: "env_123",
             endpoint: {
-              httpBaseUrl: "http://127.0.0.1:3773",
-              wsBaseUrl: "ws://127.0.0.1:3773",
+              httpBaseUrl: "http://127.0.0.1:3874",
+              wsBaseUrl: "ws://127.0.0.1:3874",
               providerKind: "manual",
             },
             endpointRuntime: null,
@@ -674,7 +674,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
         [CLOUD_ENDPOINT_RUNTIME_CONFIG, configJson],
         [
           CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
-          `{"config":${configJson},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3773}}`,
+          `{"config":${configJson},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3874}}`,
         ],
       ]);
       const applyConfigCalls: Array<unknown> = [];
@@ -682,7 +682,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
       return Effect.gen(function* () {
         const link = yield* CloudLink.CloudLink;
-        expect(yield* link.startManagedTunnelIfOriginConfirmed("http://127.0.0.1:3773")).toBe(true);
+        expect(yield* link.startManagedTunnelIfOriginConfirmed("http://127.0.0.1:3874")).toBe(true);
         expect(applyConfigCalls).toEqual([config]);
         expect(requests).toEqual([]);
       }).pipe(provideReleaseHarness({ store, applyConfigCalls, requests }));
@@ -690,18 +690,18 @@ describe("releaseManagedTunnelOnShutdown", () => {
   );
 
   it.effect.each([
-    { name: "missing", marker: undefined, origin: "http://127.0.0.1:3773" },
+    { name: "missing", marker: undefined, origin: "http://127.0.0.1:3874" },
     {
       name: "stale",
       marker:
-        '{"config":{"providerKind":"cloudflare_tunnel","connectorToken":"existing-token","tunnelId":"existing-tunnel"},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3773}}',
+        '{"config":{"providerKind":"cloudflare_tunnel","connectorToken":"existing-token","tunnelId":"existing-tunnel"},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3874}}',
       origin: "http://127.0.0.1:4884",
     },
     {
       name: "moved-host",
       marker:
-        '{"config":{"providerKind":"cloudflare_tunnel","connectorToken":"existing-token","tunnelId":"existing-tunnel"},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3773}}',
-      origin: "http://[::1]:3773",
+        '{"config":{"providerKind":"cloudflare_tunnel","connectorToken":"existing-token","tunnelId":"existing-tunnel"},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3874}}',
+      origin: "http://[::1]:3874",
     },
   ])("does not start a connector with a $name origin marker", ({ marker, origin }) => {
     const entries: Array<readonly [string, string]> = [
@@ -738,7 +738,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
       const link = yield* CloudLink.CloudLink;
       expect(
         yield* link.startManagedTunnelIfOriginConfirmed(
-          "http://127.0.0.1:3773",
+          "http://127.0.0.1:3874",
           // @ts-expect-error the unconfirmed mode is gone; the relay's ingress could target anything
           { requireConfirmedOrigin: false },
         ),
@@ -763,7 +763,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      const registration = yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3773");
+      const registration = yield* link.registerManagedTunnelRecovery("http://127.0.0.1:3874");
       expect(registration).toEqual({
         status: "recovery_required",
         config: { providerKind: "cloudflare_tunnel", connectorToken: "token" },
@@ -802,7 +802,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      expect(yield* link.recoverManagedTunnel("http://127.0.0.1:3773")).toBe(true);
+      expect(yield* link.recoverManagedTunnel("http://127.0.0.1:3874")).toBe(true);
       expect(requests).toHaveLength(1);
       expect(requests[0]?.method).toBe("POST");
       expect(requests[0]?.url).toBe("https://relay.example.test/v1/environments/env_123/tunnel");
@@ -848,7 +848,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
       expect(
-        yield* link.recoverManagedTunnel("http://127.0.0.1:3773", {
+        yield* link.recoverManagedTunnel("http://127.0.0.1:3874", {
           providerKind: "cloudflare_tunnel",
           connectorToken: "old-token",
           tunnelId: "old-tunnel",
@@ -882,7 +882,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      const error = yield* Effect.flip(link.recoverManagedTunnel("http://127.0.0.1:3773"));
+      const error = yield* Effect.flip(link.recoverManagedTunnel("http://127.0.0.1:3874"));
 
       expect(error).toMatchObject({ _tag: "RelayRequestError", rejection });
       expect(CloudLink.shouldRetryCloudLink(error)).toBe(false);
@@ -910,7 +910,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
 
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
-      const error = yield* Effect.flip(link.recoverManagedTunnel("http://127.0.0.1:3773"));
+      const error = yield* Effect.flip(link.recoverManagedTunnel("http://127.0.0.1:3874"));
 
       expect(error).toMatchObject({ _tag: "RelayRequestError", rejection: "unavailable" });
       expect(error.message).toContain("Trace ID: trace-expired");

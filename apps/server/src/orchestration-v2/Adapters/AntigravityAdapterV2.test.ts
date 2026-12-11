@@ -996,11 +996,11 @@ describe("AntigravityAdapterV2 silent prompts", () => {
                       sessionId: "mock-session-1",
                       update: {
                         sessionUpdate: "agent_message_chunk",
-                        content: { type: "text", text: "The README describes T3 Code." },
+                        content: { type: "text", text: "The README describes T4 Code." },
                       },
                     }),
                   );
-                  appendStep(15, 3, "The README describes T3 Code.");
+                  appendStep(15, 3, "The README describes T4 Code.");
                   yield* Deferred.succeed(replied, undefined);
                   return yield* Fiber.join(fiber);
                 }),
@@ -1077,7 +1077,7 @@ describe("AntigravityAdapterV2 html_render pages", () => {
         threadId,
         providerSessionId: ProviderSessionId.make("provider-session-antigravity-html-render"),
         providerInstanceId: instanceId,
-        endpoint: "http://127.0.0.1:3773/mcp",
+        endpoint: "http://127.0.0.1:3874/mcp",
         authorizationHeader: "Bearer antigravity-html-render-token",
         browserToolsAvailable: true,
       });

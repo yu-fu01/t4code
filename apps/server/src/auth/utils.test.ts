@@ -55,7 +55,7 @@ describe("session cookie isolation", () => {
   it("isolates remote web servers by server state", () => {
     const first = resolveSessionCookieName({
       mode: "web",
-      port: 3773,
+      port: 3874,
       host: "192.168.1.50",
       instanceKey: "/srv/t3-one",
       environmentId: "environment-one",

@@ -170,7 +170,7 @@ internal object T3AndroidIncomingShareStore {
     }
 
     if (uris.isNotEmpty()) {
-      val rootDir = File(File(appContext.cacheDir, "t3code"), SHARE_REL_DIR)
+      val rootDir = File(File(appContext.cacheDir, "t4code"), SHARE_REL_DIR)
       pruneStaleBatches(rootDir)
       val batchDir = File(rootDir, batchId).apply { mkdirs() }
       uris.forEachIndexed { index, uri ->
@@ -242,7 +242,7 @@ internal object T3AndroidIncomingShareStore {
     val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
     val path = parsed.path ?: return
     val target = File(path).canonicalFile
-    val ownedRoot = File(File(context.applicationContext.cacheDir, "t3code"), SHARE_REL_DIR).canonicalFile
+    val ownedRoot = File(File(context.applicationContext.cacheDir, "t4code"), SHARE_REL_DIR).canonicalFile
     val prefix = if (ownedRoot.path.endsWith(File.separator)) ownedRoot.path else ownedRoot.path + File.separator
     if (target.path.startsWith(prefix) && target.path.length > prefix.length) {
       target.delete()
@@ -382,8 +382,8 @@ internal object T3AndroidAppShortcutsStore {
         }
         val iconResId = appContext.resources.getIdentifier(iconResName, "drawable", appContext.packageName)
         val builder = ShortcutInfoCompat.Builder(appContext, item.id)
-          .setShortLabel(item.title.take(25).ifBlank { "T3 Code" })
-          .setLongLabel(item.title.take(60).ifBlank { "T3 Code" })
+          .setShortLabel(item.title.take(25).ifBlank { "T4 Code" })
+          .setLongLabel(item.title.take(60).ifBlank { "T4 Code" })
           .setIntent(launchIntent)
         if (iconResId != 0) {
           builder.setIcon(IconCompat.createWithResource(appContext, iconResId))

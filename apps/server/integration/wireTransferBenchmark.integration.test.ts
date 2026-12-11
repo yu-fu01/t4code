@@ -1479,11 +1479,11 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
         Layer.mock(DirectEndpoints.DirectEndpoints)({
           resolveAvailable: () =>
-            Effect.succeed([{ kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3773/" }]),
+            Effect.succeed([{ kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3874/" }]),
           resolve: () =>
             Deferred.await(lateDirectEndpointsGate).pipe(
               Effect.as([
-                { kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3773/" },
+                { kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3874/" },
                 { kind: "tailnet" as const, httpBaseUrl: "https://bench.ts.net/" },
               ]),
             ),
@@ -1592,7 +1592,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         payload: {
           environment: lifecycleEnvironment,
           cwd: BENCH_WORKSPACE_ROOT,
-          projectName: "t3code",
+          projectName: "t4code",
           bootstrapStatus: "complete",
           bootstrapProjectId: BENCH_PROJECT_ID,
           bootstrapThreadId: STREAM_THREAD_ID,

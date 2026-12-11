@@ -864,7 +864,7 @@ describe("EnvironmentRegistry", () => {
           expect((yield* entry(first))?.target).toEqual(
             new RelayConnectionTarget({ environmentId: first, label: first }),
           );
-          // A machine saved over another route gets no T3 Connect route, and an unchecked one waits.
+          // A machine saved over another route gets no T4 Connect route, and an unchecked one waits.
           expect(connectionRoutes((yield* entry(BEARER_TARGET.environmentId))!)).toHaveLength(1);
           expect(yield* entry(second)).toBeUndefined();
 
@@ -1211,7 +1211,7 @@ describe("EnvironmentRegistry", () => {
               version: 1,
               type: "snapshot",
               config: {
-                directEndpoints: [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
+                directEndpoints: [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3874/" }],
               } as unknown as ServerConfig,
             } satisfies ServerConfigStreamEvent),
           ),
@@ -1749,13 +1749,13 @@ describe("EnvironmentRegistry routes", () => {
     connectionId: LAN_TARGET.connectionId,
     environmentId: LAN_TARGET.environmentId,
     label: LAN_TARGET.label,
-    httpBaseUrl: "http://192.168.1.10:3773/",
-    wsBaseUrl: "ws://192.168.1.10:3773/",
+    httpBaseUrl: "http://192.168.1.10:3874/",
+    wsBaseUrl: "ws://192.168.1.10:3874/",
   });
   const lanRegistration = (target = LAN_TARGET, profile = LAN_PROFILE) =>
     new BearerConnectionRegistration({ target, profile, credential: BEARER_CREDENTIAL });
 
-  it.effect("adds a paired LAN route ahead of T3 Connect instead of replacing it", () =>
+  it.effect("adds a paired LAN route ahead of T4 Connect instead of replacing it", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness([RELAY_TARGET]);
       yield* Effect.gen(function* () {
@@ -1801,7 +1801,7 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
-  it.effect("signing out of T3 Connect keeps an environment that still has a LAN route", () =>
+  it.effect("signing out of T4 Connect keeps an environment that still has a LAN route", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness(
         [LAN_TARGET, RELAY_TARGET, SECOND_RELAY_TARGET],
@@ -1947,15 +1947,15 @@ describe("EnvironmentRegistry routes", () => {
 
   it.effect("saves the Tailscale mark when the server reports a learned address as tailnet", () =>
     Effect.gen(function* () {
-      const httpBaseUrl = "http://100.101.102.103:3773/";
-      const learnedId = `learned:${LAN_TARGET.environmentId}:http://100.101.102.103:3773@${LAN_TARGET.connectionId}`;
+      const httpBaseUrl = "http://100.101.102.103:3874/";
+      const learnedId = `learned:${LAN_TARGET.environmentId}:http://100.101.102.103:3874@${LAN_TARGET.connectionId}`;
       const learned = new BearerConnectionTarget({ ...LAN_TARGET, connectionId: learnedId });
       const learnedProfile = new BearerConnectionProfile({
         connectionId: learnedId,
         environmentId: LAN_TARGET.environmentId,
         label: LAN_TARGET.label,
         httpBaseUrl,
-        wsBaseUrl: "ws://100.101.102.103:3773/",
+        wsBaseUrl: "ws://100.101.102.103:3874/",
         learned: true,
       });
       const harness = yield* makeHarness(

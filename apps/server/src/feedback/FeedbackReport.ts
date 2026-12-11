@@ -12,7 +12,7 @@ export const FEEDBACK_TRACE_TURNS = 5;
 
 const reportFields = {
   kind: AgentFeedbackKind,
-  subject: Schema.String.annotate({ description: "T3 tool name, `t3` command, or `general`." }),
+  subject: Schema.String.annotate({ description: "T3 tool name, `t4` command, or `general`." }),
   expected: FeedbackText,
   actual: FeedbackText,
   workaround: FeedbackText.annotate({ description: "What you did instead, or empty." }),
@@ -66,7 +66,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-  "Agent feedback is off. Turn it on in T3 Code under Settings > Labs, then try again.";
+  "Agent feedback is off. Turn it on in T4 Code under Settings > Labs, then try again.";
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -81,7 +81,7 @@ export type FeedbackSource = "mcp" | "cli";
 
 // Requested reports count when their card is shown, unprompted ones when stored.
 export const MAX_REPORTS_PER_TURN = 3;
-// Reports from no turn, such as `t3 feedback`, have no turn to count in.
+// Reports from no turn, such as `t4 feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
 
 // One machine sends a problem (a subject and the failed call it follows) once in this long, so a
@@ -124,95 +124,95 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
   }
 }
 
-/** The MCP client label `t3 feedback` signs in with, so its reports count as `cli`. */
-export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
+/** The MCP client label `t4 feedback` signs in with, so its reports count as `cli`. */
+export const FEEDBACK_CLI_CLIENT_LABEL = "t4 feedback cli";
 
-/** Listed `t3` command paths a report may name. */
+/** Listed `t4` command paths a report may name. */
 const T3_CLI_COMMANDS: ReadonlyArray<string> = [
-  "t3",
+  "t4",
   "t3 help",
-  "t3 serve",
-  "t3 app",
-  "t3 pair",
-  "t3 auth",
-  "t3 auth connect-device",
-  "t3 auth connect-device approve",
-  "t3 auth connect-device list",
-  "t3 auth connect-device revoke",
-  "t3 auth pairing",
-  "t3 auth pairing create",
-  "t3 auth pairing list",
-  "t3 auth pairing revoke",
-  "t3 auth session",
-  "t3 auth session issue",
-  "t3 auth session list",
-  "t3 auth session revoke",
-  "t3 environment",
-  "t3 environment name",
-  "t3 environment link",
-  "t3 environment list",
-  "t3 environment unlink",
-  "t3 browser",
-  "t3 browser setup",
-  "t3 project",
-  "t3 project add",
-  "t3 project remove",
-  "t3 project rename",
-  "t3 thread",
-  "t3 thread list",
-  "t3 thread start",
-  "t3 thread send",
-  "t3 thread show",
-  "t3 feedback",
-  "t3 feedback list",
-  "t3 workflow",
-  "t3 workflow start",
-  "t3 workflow list",
-  "t3 workflow show",
-  "t3 workflow resume",
-  "t3 workflow cancel",
-  "t3 workflow signal",
-  "t3 workflow withdraw",
-  "t3 workflow questions",
-  "t3 workflow hooks",
-  "t3 workflow store",
-  "t3 workflow store list",
-  "t3 workflow store set",
-  "t3 workflow store delete",
-  "t3 up",
-  "t3 status",
-  "t3 service",
-  "t3 service install",
-  "t3 service restart",
-  "t3 service uninstall",
-  "t3 service status",
-  "t3 service protect",
-  "t3 update",
-  "t3 install",
-  "t3 uninstall",
-  "t3 theme",
-  "t3 theme set",
-  "t3 theme clear",
-  "t3 theme show",
-  "t3 trace",
-  "t3 trace summary",
-  "t3 doctor",
-  "t3 policy",
-  "t3 policy show",
-  "t3 policy check",
-  "t3 policy templates",
-  "t3 policy settings",
-  "t3 triage",
-  "t3 connect",
-  "t3 connect link",
-  "t3 connect login",
-  "t3 connect logout",
-  "t3 connect publish",
-  "t3 connect request",
-  "t3 connect request status",
-  "t3 connect request cancel",
-  "t3 connect status",
-  "t3 connect unlink",
+  "t4 serve",
+  "t4 app",
+  "t4 pair",
+  "t4 auth",
+  "t4 auth connect-device",
+  "t4 auth connect-device approve",
+  "t4 auth connect-device list",
+  "t4 auth connect-device revoke",
+  "t4 auth pairing",
+  "t4 auth pairing create",
+  "t4 auth pairing list",
+  "t4 auth pairing revoke",
+  "t4 auth session",
+  "t4 auth session issue",
+  "t4 auth session list",
+  "t4 auth session revoke",
+  "t4 environment",
+  "t4 environment name",
+  "t4 environment link",
+  "t4 environment list",
+  "t4 environment unlink",
+  "t4 browser",
+  "t4 browser setup",
+  "t4 project",
+  "t4 project add",
+  "t4 project remove",
+  "t4 project rename",
+  "t4 thread",
+  "t4 thread list",
+  "t4 thread start",
+  "t4 thread send",
+  "t4 thread show",
+  "t4 feedback",
+  "t4 feedback list",
+  "t4 workflow",
+  "t4 workflow start",
+  "t4 workflow list",
+  "t4 workflow show",
+  "t4 workflow resume",
+  "t4 workflow cancel",
+  "t4 workflow signal",
+  "t4 workflow withdraw",
+  "t4 workflow questions",
+  "t4 workflow hooks",
+  "t4 workflow store",
+  "t4 workflow store list",
+  "t4 workflow store set",
+  "t4 workflow store delete",
+  "t4 up",
+  "t4 status",
+  "t4 service",
+  "t4 service install",
+  "t4 service restart",
+  "t4 service uninstall",
+  "t4 service status",
+  "t4 service protect",
+  "t4 update",
+  "t4 install",
+  "t4 uninstall",
+  "t4 theme",
+  "t4 theme set",
+  "t4 theme clear",
+  "t4 theme show",
+  "t4 trace",
+  "t4 trace summary",
+  "t4 doctor",
+  "t4 policy",
+  "t4 policy show",
+  "t4 policy check",
+  "t4 policy templates",
+  "t4 policy settings",
+  "t4 triage",
+  "t4 connect",
+  "t4 connect link",
+  "t4 connect login",
+  "t4 connect logout",
+  "t4 connect publish",
+  "t4 connect request",
+  "t4 connect request status",
+  "t4 connect request cancel",
+  "t4 connect status",
+  "t4 connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
@@ -234,7 +234,7 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
 };
 
 /**
- * The stored subject: a T3 tool, a `t3` command, or `general` for anything else. An agent names
+ * The stored subject: a T3 tool, a `t4` command, or `general` for anything else. An agent names
  * what it had trouble with, such as a bundled CLI; refusing that loses the report, and storing it
  * would send its free text.
  */

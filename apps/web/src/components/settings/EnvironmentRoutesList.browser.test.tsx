@@ -44,7 +44,7 @@ function direct(id: string, httpBaseUrl: string): ConnectionRoute {
   };
 }
 
-const LAN = direct("lan", "http://192.168.1.10:3773/");
+const LAN = direct("lan", "http://192.168.1.10:3874/");
 
 function routesList(routes: ReadonlyArray<ConnectionRoute>) {
   const [first, ...rest] = routes;

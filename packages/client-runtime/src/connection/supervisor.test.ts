@@ -103,8 +103,8 @@ const LAN_ROUTE = {
       connectionId: LAN_TARGET.connectionId,
       environmentId: TARGET.environmentId,
       label: TARGET.label,
-      httpBaseUrl: "http://192.168.1.10:3773/",
-      wsBaseUrl: "ws://192.168.1.10:3773/",
+      httpBaseUrl: "http://192.168.1.10:3874/",
+      wsBaseUrl: "ws://192.168.1.10:3874/",
     }),
   ),
 } satisfies ConnectionRoute;
@@ -1055,8 +1055,8 @@ describe("EnvironmentSupervisor", () => {
               connectionId: tailnetTarget.connectionId,
               environmentId: TARGET.environmentId,
               label: TARGET.label,
-              httpBaseUrl: "http://100.100.1.2:3773/",
-              wsBaseUrl: "ws://100.100.1.2:3773/",
+              httpBaseUrl: "http://100.100.1.2:3874/",
+              wsBaseUrl: "ws://100.100.1.2:3874/",
               network: "tailscale",
             }),
           ),
@@ -1659,8 +1659,8 @@ describe("EnvironmentSupervisor routes", () => {
                 connectionId: tailnetTarget.connectionId,
                 environmentId: TARGET.environmentId,
                 label: TARGET.label,
-                httpBaseUrl: "http://100.100.1.2:3773/",
-                wsBaseUrl: "ws://100.100.1.2:3773/",
+                httpBaseUrl: "http://100.100.1.2:3874/",
+                wsBaseUrl: "ws://100.100.1.2:3874/",
                 network: "tailscale",
               }),
             ),
@@ -1703,7 +1703,7 @@ describe("EnvironmentSupervisor routes", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("skips a silent LAN route and connects over T3 Connect", () =>
+  it.effect("skips a silent LAN route and connects over T4 Connect", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
         checkRoute: (route) =>
@@ -1826,7 +1826,7 @@ describe("EnvironmentSupervisor routes", () => {
         checkRoute: () => Effect.succeed("answered"),
         prepare: (_attempt, target) =>
           target._tag === "RelayConnectionTarget"
-            ? Effect.fail(blocked("Sign in to T3 Connect."))
+            ? Effect.fail(blocked("Sign in to T4 Connect."))
             : Effect.fail(transient("LAN socket refused.")),
       });
       const supervisor = yield* EnvironmentSupervisor.make(LAN_THEN_RELAY_ENTRY, {
@@ -1972,7 +1972,7 @@ describe("EnvironmentSupervisor routes", () => {
     "retry-disconnect",
   ] as const;
   it.effect.each(directEndpointReports)(
-    "learns the %s direct endpoint over T3 Connect",
+    "learns the %s direct endpoint over T4 Connect",
     (discovery) =>
       Effect.gen(function* () {
         const relayEntry: ConnectionCatalogEntry =
@@ -2059,7 +2059,7 @@ describe("EnvironmentSupervisor routes", () => {
               directEndpoints:
                 discovery !== "initial"
                   ? []
-                  : [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
+                  : [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3874/" }],
             } as unknown as ServerConfig),
         });
         const current = yield* Ref.make(relayEntry);
@@ -2143,7 +2143,7 @@ describe("EnvironmentSupervisor routes", () => {
           "BearerConnectionTarget",
         );
         expect(yield* Ref.get(learned)).toEqual([
-          `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:3773"}`,
+          `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:3874"}`,
         ]);
       }),
   );
@@ -2178,8 +2178,8 @@ describe("EnvironmentSupervisor routes", () => {
             connectionId: "bearer:tailnet-ip",
             environmentId: TARGET.environmentId,
             label: TARGET.label,
-            httpBaseUrl: "http://100.100.1.2:3773/",
-            wsBaseUrl: "ws://100.100.1.2:3773/",
+            httpBaseUrl: "http://100.100.1.2:3874/",
+            wsBaseUrl: "ws://100.100.1.2:3874/",
             network: "tailscale",
           }),
         ),
@@ -2264,8 +2264,8 @@ describe("EnvironmentSupervisor routes", () => {
               connectionId: "bearer:backup",
               environmentId: TARGET.environmentId,
               label: TARGET.label,
-              httpBaseUrl: "http://100.100.1.2:3773/",
-              wsBaseUrl: "ws://100.100.1.2:3773/",
+              httpBaseUrl: "http://100.100.1.2:3874/",
+              wsBaseUrl: "ws://100.100.1.2:3874/",
               network: "tailscale",
             }),
           ),

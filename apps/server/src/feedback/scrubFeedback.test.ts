@@ -12,7 +12,7 @@ describe("scrubFeedback", () => {
     [
       "known values only as whole words",
       "t3_feedback failed for t3 and Bob, not bobcat",
-      ["t3", "Bob", "x"],
+      ["t4", "Bob", "x"],
       "t3_feedback failed for t3 and [redacted], not bobcat",
     ],
     [
@@ -47,9 +47,9 @@ describe("scrubFeedback", () => {
     ],
     [
       "nothing that only looks like a path",
-      "See https://github.com/org/repo for t3 thread send and t3_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
+      "See https://github.com/org/repo for t4 thread send and t3_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
       [],
-      "See https://github.com/org/repo for t3 thread send and t3_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
+      "See https://github.com/org/repo for t4 thread send and t3_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
     ],
     [
       "quoted paths with spaces",

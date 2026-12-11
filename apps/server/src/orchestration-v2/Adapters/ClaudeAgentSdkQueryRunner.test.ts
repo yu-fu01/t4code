@@ -137,7 +137,7 @@ const resumedMcpQueryInput = {
     mcpServers: {
       "t3-code": {
         type: "http",
-        url: "http://localhost:3773/mcp",
+        url: "http://localhost:3874/mcp",
         headers: { Authorization: "Bearer test-mcp-credential" },
       },
     },
@@ -376,7 +376,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
               Layer.succeed(AgentScope, {
                 ...AgentScope.defaultValue(),
                 wrap: ({ command, args }) =>
-                  Effect.succeed({ command, args, unit: "t3code-claude-test.scope" }),
+                  Effect.succeed({ command, args, unit: "t4code-claude-test.scope" }),
                 stop: (unit) => Deferred.succeed(stopped, unit).pipe(Effect.asVoid),
               }),
             ),
@@ -386,7 +386,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       yield* Effect.promise(() => leftoverStarted);
       yield* session.close;
       yield* Effect.promise(() => leftoverStopped);
-      assert.strictEqual(yield* Deferred.await(stopped), "t3code-claude-test.scope");
+      assert.strictEqual(yield* Deferred.await(stopped), "t4code-claude-test.scope");
     }),
   );
 

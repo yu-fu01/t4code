@@ -428,7 +428,7 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     }
     let base = try FileManager.default
       .url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-      .appendingPathComponent("t3code", isDirectory: true)
+      .appendingPathComponent("t4code", isDirectory: true)
     return components.reduce(base) { $0.appendingPathComponent(String($1)) }
   }
 

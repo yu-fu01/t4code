@@ -33,12 +33,12 @@ const ipv4 = (address: string, internal = false): NodeOS.NetworkInterfaceInfo =>
 });
 
 it("resolves wildcard hosts to a concrete external interface when one is available", () => {
-  const connectionString = resolveHeadlessConnectionString("0.0.0.0", 3773, {
+  const connectionString = resolveHeadlessConnectionString("0.0.0.0", 3874, {
     interfaces: { en0: [ipv4("192.168.1.42")], lo0: [ipv4("127.0.0.1", true)] },
     platform: "linux",
   });
 
-  expect(connectionString).toBe("http://192.168.1.42:3773");
+  expect(connectionString).toBe("http://192.168.1.42:3874");
 });
 
 it("skips public and container addresses for a private-network listener", () => {
@@ -49,38 +49,38 @@ it("skips public and container addresses for a private-network listener", () => 
     eth1: [ipv4("10.0.0.5")],
   };
 
-  expect(resolveHeadlessConnectionString("0.0.0.0", 3773, { interfaces, platform: "linux" })).toBe(
-    "http://203.0.113.7:3773",
+  expect(resolveHeadlessConnectionString("0.0.0.0", 3874, { interfaces, platform: "linux" })).toBe(
+    "http://203.0.113.7:3874",
   );
   expect(
-    resolveHeadlessConnectionString("0.0.0.0", 3773, {
+    resolveHeadlessConnectionString("0.0.0.0", 3874, {
       interfaces,
       privateNetworkOnly: true,
       platform: "linux",
     }),
-  ).toBe("http://10.0.0.5:3773");
+  ).toBe("http://10.0.0.5:3874");
   expect(
-    resolveHeadlessConnectionString("0.0.0.0", 3773, {
+    resolveHeadlessConnectionString("0.0.0.0", 3874, {
       interfaces: { eth0: [ipv4("203.0.113.7")] },
       privateNetworkOnly: true,
       platform: "linux",
     }),
-  ).toBe("http://127.0.0.1:3773");
+  ).toBe("http://127.0.0.1:3874");
 });
 
 it("names the bound loopback address instead of localhost", () => {
   const options = { interfaces: {}, platform: "linux" as const };
-  expect(resolveHeadlessConnectionString(undefined, 3773, options)).toBe("http://127.0.0.1:3773");
-  expect(resolveHeadlessConnectionString("::", 3773, options)).toBe("http://[::1]:3773");
-  expect(resolveLocalOrigin(undefined, 3773)).toBe("http://127.0.0.1:3773");
-  expect(resolveLocalOrigin("0.0.0.0", 3773)).toBe("http://127.0.0.1:3773");
-  expect(resolveLocalOrigin("[::]", 3773)).toBe("http://[::1]:3773");
-  expect(resolveLocalOrigin("192.168.1.42", 3773)).toBe("http://192.168.1.42:3773");
+  expect(resolveHeadlessConnectionString(undefined, 3874, options)).toBe("http://127.0.0.1:3874");
+  expect(resolveHeadlessConnectionString("::", 3874, options)).toBe("http://[::1]:3874");
+  expect(resolveLocalOrigin(undefined, 3874)).toBe("http://127.0.0.1:3874");
+  expect(resolveLocalOrigin("0.0.0.0", 3874)).toBe("http://127.0.0.1:3874");
+  expect(resolveLocalOrigin("[::]", 3874)).toBe("http://[::1]:3874");
+  expect(resolveLocalOrigin("192.168.1.42", 3874)).toBe("http://192.168.1.42:3874");
 });
 
 it("targets the bound interface when the listener binds a specific address", () => {
   const hostFor = (ip: string) =>
-    loopbackUrlHostForAddress(NetAddress.inetAddressFromIpStringUnsafe(ip, 3773));
+    loopbackUrlHostForAddress(NetAddress.inetAddressFromIpStringUnsafe(ip, 3874));
 
   expect(hostFor("0.0.0.0")).toBe("127.0.0.1");
   expect(hostFor("::")).toBe("127.0.0.1");
@@ -154,9 +154,9 @@ describe("headlessServeOutput", () => {
                 }),
             }),
             Layer.mock(HttpServer.HttpServer)({
-              address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+              address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3874),
             }),
-            ServerConfig.layerTest(process.cwd(), { prefix: "t3code-startup-access-test-" }).pipe(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t4code-startup-access-test-" }).pipe(
               Layer.provide(NodeServices.layer),
             ),
           ),
@@ -181,9 +181,9 @@ describe("headlessServeOutput", () => {
       expect(text).not.toContain("oken");
       expect(text).toBe(
         [
-          "T3 Code server is ready.",
-          "Connection string: http://127.0.0.1:3773",
-          "Run `t3 pair` on this machine to connect a device.",
+          "T4 Code server is ready.",
+          "Connection string: http://127.0.0.1:3874",
+          "Run `t4 pair` on this machine to connect a device.",
           "",
         ].join("\n"),
       );

@@ -38,8 +38,8 @@ const TARGET = {
 const SAVED_SERVICE_TARGET = {
   environmentId: "saved-service",
   label: "Service",
-  httpBaseUrl: "http://127.0.0.1:3773",
-  wsBaseUrl: "ws://127.0.0.1:3773",
+  httpBaseUrl: "http://127.0.0.1:3874",
+  wsBaseUrl: "ws://127.0.0.1:3874",
 };
 
 const relayClientInstallDialog = vi.hoisted(() => ({
@@ -215,7 +215,7 @@ describe("web cloud link environment client", () => {
       );
       vi.stubGlobal("fetch", fetchMock);
       vi.stubGlobal("window", {
-        location: { origin: "t3code://app" },
+        location: { origin: "t4code://app" },
         desktopBridge: {
           getLocalEnvironmentBearerToken: vi.fn().mockResolvedValue("desktop-bearer-token"),
         } as unknown as DesktopBridge,
