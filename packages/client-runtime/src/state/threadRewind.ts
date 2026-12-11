@@ -7,8 +7,7 @@ import type {
   OrchestrationV2RunStatus,
   RunAttemptId,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { msg, type M } from "gt-i18n";
 
 import type { ThreadStructure } from "./models.ts";
 import { findRevertCheckpoint } from "./threadCheckpoints.ts";
@@ -132,7 +131,7 @@ export function waitForThreadRewind(input: {
   readonly turnCount: number;
   readonly requestId: CommandId;
   readonly revert: () => Promise<void>;
-  readonly resolve: MFunctionType;
+  readonly resolve: M;
   readonly timeoutMs?: number;
 }): Promise<ReadonlyArray<string>> {
   const { read, turnCount, requestId, resolve: m } = input;

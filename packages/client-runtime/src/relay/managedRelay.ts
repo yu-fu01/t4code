@@ -1022,7 +1022,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     listHostRequests: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .listHostRequests({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.map((response) => response.requests),
@@ -1035,7 +1036,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     approveHostRequest: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .approveHostRequest({
             headers: bearerHeaders(input.clerkToken),
             params: { requestId: input.requestId },
@@ -1051,7 +1053,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     rejectHostRequest: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        const resolved = yield* resolveTarget();
+        return yield* resolved.client.client
           .rejectHostRequest({
             headers: bearerHeaders(input.clerkToken),
             params: { requestId: input.requestId },
