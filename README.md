@@ -1,124 +1,218 @@
 <p align="center">
-  <a href="https://t4code.example">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T4 Code logo" />
-  </a>
+  <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T4 Code logo" />
 </p>
 
 <h1 align="center">T4 Code</h1>
 
-<p align="center">The open-source control plane for coding agents.</p>
+<p align="center">基于 T3 Code 的个人分支：可自托管中继、可与 T3 Code 并存的编码 Agent 控制台。</p>
 
 > [!NOTE]
-> T4 Code is an unofficial personal fork of [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with or endorsed by T3 Tools Inc. It installs and runs alongside T3 Code (separate `~/.t4` data, `t4` CLI, app ID, URL scheme, and default port 3874). T3 Connect, product analytics, and self-update are turned off. Rebrand scripts live in `scripts/rebrand/`.
+> T4 Code 是 [T3 Code](https://github.com/pingdotgg/t3code) 的**非官方个人分支**，与 T3 Tools, Inc. 没有任何关联，也未获其认可。
 
-<p align="center">
-  <a href="https://t4code.example/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.example.t4code">Android</a> ·
-  <a href="https://app.t4code.example">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
-</p>
+## 简介
 
-<p align="center">
-  <a href="https://t4code.example">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T4 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
-</p>
+T4 Code 与上游 T3 Code 一样，在你自己的机器上运行编码 Agent（Claude Code、Codex、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx 以及任意 [ACP](./docs/user/providers-acp.md) Agent），并通过桌面端、Web 和手机端统一控制它们。它直接驱动你已登录的 Agent 订阅，不转售任何 token。
 
-T4 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+本分支在保留上游全部功能的基础上，主要做了三件事：**改名以便与 T3 Code 共存**、**去掉依赖 T3 官方后端的部分**、**新增可自托管的 T4 Connect 中继**。
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T4 Code can control it.
+## 与 T3 Code 的区别
 
-## What you get
+| 项目           | T3 Code（上游）                    | T4 Code（本分支）                                                          |
+| -------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| 命令行         | `t3`                               | `t4`                                                                       |
+| 数据目录       | `~/.t3`                            | `~/.t4`                                                                    |
+| 默认端口       | `3773`                             | `3874`                                                                     |
+| URL Scheme     | `t3code://`                        | `t4code://`（另有 `t4code-dev://`、`t4code-preview://`）                   |
+| 应用 ID / 包名 | `com.t3tools.t3code`               | `com.example.t4code`（桌面端、iOS、Android 均独立）                        |
+| 远程中继       | T3 Connect（官方托管，需 T3 账号） | T4 Connect（[`apps/relay`](./apps/relay/README.md)，自托管，账号密码登录） |
+| 手机推送通知   | 官方推送服务                       | 中继 WebSocket 实时推送 + 可选的自配 FCM / Webhook                         |
+| 产品数据统计   | 默认开启                           | 默认关闭（没有 T4 后端）                                                   |
+| 自动更新       | 从 npm / GitHub Release 自动更新   | 已禁用（`t4 update` 会拒绝执行，避免被上游 T3 Code 覆盖），更新请安装新版  |
+| 安装方式       | 官网下载、包管理器、应用商店       | GitHub Actions 编译安装包，或本地源码编译                                  |
 
-- **Your subscriptions.** T4 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T4 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+此外还有一些本分支独有的改进：
 
-## Install
+- **自托管中继 `apps/relay`**：多账号密码认证、同账号设备自动发现、在线状态实时更新、单端口多路复用的反向 WebSocket 隧道（NAT 后的机器也能通过公网 IP / 域名访问），自带 Web 管理后台，支持 Docker Compose + Caddy 自动 HTTPS。
+- **路径前缀中继兼容**：通过中继（`/e/<environmentId>` 前缀）访问时，文件下载、资源 URL 和 DPoP 校验都能正常工作，也支持反向代理转发的源地址。
+- **手机端**：工作区文件下载、编辑并重新发送最近一条消息（包括已停止的回合）。
+- **改名脚本 `scripts/rebrand/`**：同步上游后重新执行即可完成 T3 → T4 的机械替换与图标重新生成，避免手动解决改名冲突。
 
-### Desktop app
+## 与 T3 Code 共存
 
-[Download T4 Code](https://t4code.example/download) for macOS, Windows, or Linux. You can also use a package manager:
+T4 Code 的命令名、数据目录、端口、应用 ID、URL Scheme、Electron userData 目录、系统服务名都与 T3 Code 不同，因此**可以在同一台机器、同一部手机上同时安装和运行两者**，互不影响：
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T4Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+- 两者的线程、设置、密钥分别存放在 `~/.t3` 和 `~/.t4`，不会互相读写。
+- 默认端口不同（`3773` / `3874`），浏览器中属于不同的源，本地存储也相互隔离。
+- 手机上是两个独立的 App（包名不同），可以同时安装。
+- T4 Connect 与 T3 Connect 是两套独立的中继，账号互不相通。
 
-### Command line
+## 用 GitHub Actions 编译安装包
 
-This installs the `t4` command. Run `t4` to start the server and open the web app.
+不想在本地配置编译环境的话，可以直接在 GitHub 上编译全部平台的安装包（fork 本仓库后同样可用）：
 
-```bash
-curl -fsSL https://t4code.example/install.sh | sh
+1. 打开仓库的 **Actions → Build T4**，点击 **Run workflow**。
+2. 勾选需要的平台，macOS 再选择架构（`arm64` 对应 Apple Silicon，`x64` 对应 Intel）。
+3. 运行完成后，在运行详情页底部的 **Artifacts** 中下载（保留 30 天）。
+
+| 平台    | 产物                       | 说明                                                               |
+| ------- | -------------------------- | ------------------------------------------------------------------ |
+| Linux   | `.AppImage`、`.deb`（x64） |                                                                    |
+| Windows | `.exe` 安装包（x64）       | 不包含 WSL 运行时                                                  |
+| macOS   | `.dmg`、`.zip`             | 未签名，首次打开需在“系统设置 → 隐私与安全性”中允许                |
+| Android | `.apk`（arm64-v8a）        | 使用 Expo 模板自带的调试密钥签名                                   |
+| iOS     | 未签名 `.ipa`              | 需用自己的 Apple ID 通过 Sideloadly、AltStore 等工具重新签名后安装 |
+
+桌面端和 iOS 安装包均未签名。可选配置（仓库的 **Settings → Secrets and variables → Actions**）：
+
+- 变量 `T4_RELAY_URL`：编译进客户端的默认中继地址，例如 `https://relay.example.com`。不设置也可以在应用里手动填写。
+- 密钥 `ANDROID_GOOGLE_SERVICES_JSON`：Firebase 的 `google-services.json` 内容，设置后 Android 支持 FCM 推送。
+
+## 本地编译环境要求
+
+推荐先安装 [Vite+](https://viteplus.dev/guide/)，`vp` 会自动下载并使用 `package.json` 中固定的 Node 和 pnpm 版本：
+
+```sh
+curl -fsSL https://vite.plus | bash
+# Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-On Windows, in PowerShell:
+### 通用（所有目标都需要）
 
-```powershell
-irm https://t4code.example/install.ps1 | iex
+| 依赖         | 版本                                  | 说明                                                                      |
+| ------------ | ------------------------------------- | ------------------------------------------------------------------------- |
+| Vite+ (`vp`) | 1.9.0                                 | 见 `pnpm-workspace.yaml`                                                  |
+| Node.js      | 26.14.0                               | `package.json` 的 `engines.node`，由 vp 管理                              |
+| pnpm         | 12.26.0                               | `package.json` 的 `packageManager`，由 vp 管理                            |
+| Git          | 任意较新版本                          | Windows 上请启用 `core.longpaths=true`                                    |
+| Rust         | stable（需支持 edition 2024，≥ 1.85） | 编译 `native/resource-monitor`；旧版本可用 `RUSTUP_TOOLCHAIN=stable` 覆盖 |
+
+### 桌面端（Electron 44.10.1）
+
+- **Linux AppImage / deb**：在 Linux 上编译，需要 C/C++ 工具链、`libsecret` 开发头文件、`pkg-config`、ImageMagick，以及 Electron 运行库（`gtk3`、`nss`、`alsa`、`gbm`）。
+
+  ```sh
+  # Ubuntu 24.04 / Debian 13（22.04 / Debian 12 请改用 libgtk-3-0 和 libasound2）
+  sudo apt-get install build-essential libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+  ```
+
+  默认的 glibc 上限是 2.39（Ubuntu 24.04）。如果只在本机使用、而本机 glibc 更新，可以设置 `T3CODE_LINUX_GLIBC_CEILING=<本机 glibc 版本>` 放宽检查（这样生成的包不适合分发给旧系统）。
+
+- **macOS DMG**：Xcode Command Line Tools（`xcode-select --install`）和 Rust。交叉 / 通用架构需要：
+
+  ```sh
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin
+  ```
+
+- **Windows 安装包**：Rust、Python 3、Visual Studio Build Tools（勾选“使用 C++ 的桌面开发”、Windows SDK、MSVC、Spectre 缓解库），并添加目标：
+
+  ```powershell
+  rustup target add x86_64-pc-windows-msvc   # 或 aarch64-pc-windows-msvc
+  ```
+
+### 手机端（Expo SDK 58 / React Native 0.88.1）
+
+| 依赖                           | 版本                                         |
+| ------------------------------ | -------------------------------------------- |
+| JDK                            | 17（Android Gradle Plugin 9.x 要求 ≥ 17）    |
+| Android SDK Platform           | 37（compileSdk 37，targetSdk 36，minSdk 24） |
+| Android Build Tools            | 37.0.0                                       |
+| Android NDK                    | 27.1.12297006                                |
+| Gradle                         | 9.4.1（由 wrapper 自动下载）                 |
+| Android Gradle Plugin / Kotlin | 9.2.1 / 2.2.0                                |
+| iOS                            | macOS + Xcode（含 iOS SDK）和 CocoaPods      |
+
+Release 版 Android 编译内存占用较大（约 8 GB），内存不足的机器建议只编译 `arm64-v8a` 并减少 Gradle worker 数。
+
+### 中继服务（`apps/relay`）
+
+Docker + Docker Compose，或 Node.js ≥ 22.16。
+
+## 本地编译
+
+```sh
+git clone https://github.com/yu-fu01/t4code.git
+cd t4code
+vp i
 ```
 
-To try it once without an install, run `npx t3@latest`.
+### 开发模式
 
-### Phone
+```sh
+vp run dev            # 服务端 + Web
+vp run dev:desktop    # Electron 桌面端
+```
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.example.t4code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+打开开发服务输出的配对 URL 即可使用。
 
-### Sign in to an agent
+### 桌面安装包
 
-T4 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+产物输出到 `release/` 目录（未签名）：
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T4 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+```sh
+vp run dist:desktop:linux        # Linux AppImage (x64)
+vp run dist:desktop:dmg:arm64    # macOS Apple Silicon
+vp run dist:desktop:dmg:x64      # macOS Intel
+vp run dist:desktop:win:x64      # Windows NSIS 安装包
+# 更多选项：vp run dist:desktop:artifact --help
+```
 
-## "Wait, what are you selling me?"
+没有 Mac 也可以用上面的 [GitHub Actions](#用-github-actions-编译安装包) 编译 macOS 和 iOS 安装包。
 
-Nothing. We built T4 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
+### Android APK
 
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+```sh
+cd apps/mobile
+APP_VARIANT=production EXPO_NO_GIT_STATUS=1 npx expo prebuild --clean --platform android
+cd android
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+# 产物：app/build/outputs/apk/release/app-release.apk
+```
 
-## Documentation
+`APP_VARIANT` 可选 `development`、`preview`、`production`，三者包名不同，可以同时安装。更多说明见 [apps/mobile/README.md](./apps/mobile/README.md)。
 
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
+### 自托管中继
 
-[All docs](./docs/README.md) has the full list.
+```sh
+cd apps/relay
+export T4_RELAY_ADMIN_USER=admin
+export T4_RELAY_ADMIN_PASSWORD='change-me-strong-password'
+docker compose up -d --build
+```
 
-## Contributing
+配置域名和自动 HTTPS、命令行账号管理等内容见 [apps/relay/README.md](./apps/relay/README.md)。部署完成后，在桌面端 / Web / 手机端的账号设置中填入中继地址并登录，同一账号下的设备会自动互相发现。
 
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+## 使用前提
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+T4 Code 需要至少一个已安装并登录的 Agent。例如安装 [Claude Code](https://claude.com/product/claude-code) 后执行 `claude auth login`，或安装 [Codex CLI](https://developers.openai.com/codex/cli) 后执行 `codex login`。各 Agent 的配置方法见 [Provider 设置](./docs/user/install.md#providers)。
 
-## License
+## 文档
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
+`docs/` 下的文档大部分沿用上游，涉及官方下载、T3 Connect 托管服务、自动更新的部分不适用于本分支。
 
-## Trademarks and forks
+- [远程访问](./docs/user/remote-access.md)
+- [权限模式](./docs/user/permission-modes.md)
+- [源码管理](./docs/user/source-control.md)
+- [通过 MCP 连接外部 Agent](./docs/user/outside-agents.md)
+- [开发手册](./docs/operations/00_development.md) · [架构概览](./docs/internals/01_architecture.md)
+- [全部文档](./docs/README.md)
 
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T4 Code** name, wordmark, logos, and application icons.
+## 同步上游
 
-If you fork, redistribute, or build on T4 Code's source code:
+改名是由脚本机械完成的。同步上游时，在上游最新代码上重新执行脚本，而不是手动合并改名冲突：
 
-- **Use your own branding.** Replace the T4 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T4 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
+```sh
+git fetch upstream
+node scripts/rebrand/rebrand.mjs           # 预览将要替换的内容
+node scripts/rebrand/rebrand.mjs --apply   # 应用 T3 → T4 改名
+bash scripts/rebrand/icons.sh              # 重新生成 T4 图标（需要 ImageMagick 7）
+```
 
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T4 Code when it is not will be pursued to the full extent of the law.**
+## 反馈
 
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+问题和建议请提交到本仓库的 [Issues](https://github.com/yu-fu01/t4code/issues)。上游 T3 Code 的问题请勿反馈到这里，也请不要因为本分支的问题去打扰上游维护者。
+
+## 许可与商标
+
+源代码遵循 [MIT License](./LICENSE)。
+
+MIT 许可**仅适用于源代码**，不授予任何 T3 Tools, Inc. 的商标、品牌或商业外观权利。本分支已替换为独立的 T4 名称和图标，并明确声明为非官方项目。完整的商标与分支政策见 [TRADEMARK.md](./TRADEMARK.md)。
