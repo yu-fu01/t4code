@@ -29,6 +29,7 @@ export interface SelfHostedTunnelClientOptions {
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 const STABLE_UPTIME_MS = 30_000;
+const HANDSHAKE_TIMEOUT_MS = 15_000;
 
 function toUint8Array(data: NodeWS.RawData): Uint8Array {
   if (data instanceof Uint8Array) return data;
@@ -145,6 +146,7 @@ export class SelfHostedTunnelClient {
         authorization: `Bearer ${this.options.connectorToken}`,
         "x-t4-environment-id": this.options.environmentId,
       },
+      handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
     });
     this.socket = sock;
 
@@ -162,6 +164,9 @@ export class SelfHostedTunnelClient {
       if (res.statusCode === 401 || res.statusCode === 403) {
         this.options.onAuthRejected?.();
       }
+      // A listener here makes ws skip its own abort, so without this no close/error
+      // fires and the client never reconnects after e.g. a 502 during relay restart.
+      sock.terminate();
     });
 
     sock.on("message", (raw, isBinary) => {

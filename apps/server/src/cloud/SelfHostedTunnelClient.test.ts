@@ -188,4 +188,40 @@ describe("SelfHostedTunnelClient end-to-end with t4-relay", () => {
     });
     expect(binReply.equals(binPayload)).toBe(true);
   });
+
+  it("keeps reconnecting after the relay rejects a tunnel handshake", async () => {
+    const wss = new NodeWS.WebSocketServer({ noServer: true });
+    let attempts = 0;
+    const relay = NodeHttp.createServer();
+    relay.on("upgrade", (req, socket, head) => {
+      attempts += 1;
+      if (attempts === 1) {
+        socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, () => {});
+    });
+    await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", () => resolve()));
+    const port = (relay.address() as NodeNet.AddressInfo).port;
+    cleanups.push(async () => {
+      for (const client of wss.clients) client.terminate();
+      relay.closeAllConnections();
+      await new Promise<void>((resolve) => wss.close(() => relay.close(() => resolve())));
+    });
+
+    const connected = Promise.withResolvers<void>();
+    const client = new SelfHostedTunnelClient({
+      relayUrl: `http://127.0.0.1:${port}`,
+      environmentId: "env-1",
+      connectorToken: "token",
+      localHttpHost: "127.0.0.1",
+      localHttpPort: 1,
+      onConnected: () => connected.resolve(),
+    });
+    cleanups.push(() => client.stop());
+    client.start();
+
+    await connected.promise;
+    expect(attempts).toBe(2);
+  });
 });
