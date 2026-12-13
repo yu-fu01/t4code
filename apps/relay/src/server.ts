@@ -43,6 +43,7 @@ import {
 } from "./agentActivity.ts";
 import type { RelayServerConfig } from "./config.ts";
 import { createFcmSender } from "./fcm.ts";
+import { createHostRequestService, type HostRequestResult } from "./hostRequests.ts";
 import { MobilePushHub } from "./mobilePushHub.ts";
 import {
   type DpopAccessTokenClaims,
@@ -519,6 +520,209 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
       thumbprint: verified.thumbprint,
       scopes,
     };
+  };
+
+  /** The ordinary environment link: verifies the host's signed proof and spends its challenge. */
+  const linkEnvironment = (input: {
+    readonly userId: string;
+    readonly proof: unknown;
+    readonly notificationsEnabled: boolean;
+    readonly liveActivitiesEnabled: boolean;
+    readonly managedTunnelsEnabled: boolean;
+    readonly baseUrl: string;
+    readonly traceId: string;
+  }): { readonly status: number; readonly body: unknown } => {
+    const proofToken = typeof input.proof === "string" ? input.proof.trim() : "";
+    if (!proofToken) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "invalid_signature_or_scope",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    // Extract environmentPublicKey from unverified payload, then verify JWT signature with it.
+    const parts = proofToken.split(".");
+    if (parts.length !== 3 || !parts[1]) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "invalid_signature_or_scope",
+          traceId: input.traceId,
+        },
+      };
+    }
+    let unverified: Partial<RelayEnvironmentLinkProofPayload>;
+    try {
+      unverified = JSON.parse(
+        Buffer.from(parts[1], "base64url").toString("utf8"),
+      ) as Partial<RelayEnvironmentLinkProofPayload>;
+    } catch {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "invalid_signature_or_scope",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    if (!unverified.environmentPublicKey || !unverified.environmentId || !unverified.challenge) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "invalid_signature_or_scope",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    const verified = verifyEdDsaJwtWithPem<RelayEnvironmentLinkProofPayload>(
+      unverified.environmentPublicKey,
+      proofToken,
+      RELAY_LINK_PROOF_TYP,
+    );
+    if (!verified) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "invalid_signature_or_scope",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    if (verified.descriptor?.environmentId !== verified.environmentId) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "descriptor_mismatch",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const consumed = db.consumeLinkChallenge(verified.challenge, input.userId, nowIso);
+    if (!consumed) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "challenge_invalid",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    // Anti-hijack: refuse to relink an active environment under a different key until unlinked.
+    const existing = db.findEnvironmentById(verified.environmentId);
+    if (existing && existing.environmentPublicKey.trim() !== verified.environmentPublicKey.trim()) {
+      return {
+        status: 400,
+        body: {
+          code: "environment_link_proof_invalid",
+          reason: "environment_key_mismatch",
+          traceId: input.traceId,
+        },
+      };
+    }
+
+    const tunnelToken = randomToken(32);
+    const environmentCredential = randomToken(32);
+    const useManagedTunnel = input.managedTunnelsEnabled;
+    const endpoint = useManagedTunnel
+      ? makeEnvironmentEndpoint(input.baseUrl, verified.environmentId)
+      : {
+          httpBaseUrl: verified.endpoint.httpBaseUrl,
+          wsBaseUrl: verified.endpoint.wsBaseUrl,
+          providerKind: "manual" as const,
+        };
+
+    const relayIssuer = normalizeRelayIssuer(verified.aud || input.baseUrl);
+    db.upsertEnvironment({
+      environmentId: verified.environmentId,
+      userId: input.userId,
+      label: verified.descriptor.label || verified.environmentId,
+      environmentPublicKey: verified.environmentPublicKey.trim(),
+      providerKind: endpoint.providerKind,
+      httpBaseUrl: endpoint.httpBaseUrl,
+      wsBaseUrl: endpoint.wsBaseUrl,
+      relayIssuer,
+      tunnelTokenHash: sha256Hex(tunnelToken),
+      environmentCredentialHash: sha256Hex(environmentCredential),
+      notificationsEnabled: input.notificationsEnabled,
+      liveActivitiesEnabled: input.liveActivitiesEnabled,
+      holdWebhooksWhileOffline: false,
+      linkedAt: nowIso,
+      lastSeenAt: existing?.lastSeenAt ?? null,
+    });
+
+    presenceHub.publish(input.userId, {
+      type: "environment_linked",
+      environmentId: verified.environmentId,
+      timestamp: nowIso,
+    });
+
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        cloudUserId: input.userId,
+        environmentId: verified.environmentId,
+        endpoint,
+        endpointRuntime: useManagedTunnel
+          ? {
+              providerKind: "t3_relay" as const,
+              connectorToken: tunnelToken,
+              tunnelId: verified.environmentId,
+              tunnelName: verified.descriptor.label || verified.environmentId,
+            }
+          : null,
+        relayIssuer,
+        environmentCredential,
+        cloudMintPublicKey: keyPair.publicKeyPem,
+      },
+    };
+  };
+
+  const hostRequests = createHostRequestService({ db, linkEnvironment });
+  // Per client IP before proof verification or writes, bounding public request creation.
+  const hostRequestCreateLimiter = new SlidingWindowRateLimiter({
+    maxAttempts: 20,
+    windowMs: 60 * 1000,
+  });
+
+  /** Hosts a host-request proof may name as its audience: this relay as configured or as reached. */
+  const hostRequestAudienceHosts = (req: NodeHttp.IncomingMessage): ReadonlyArray<string> =>
+    [resolveIncomingRequestBaseUrl(req, config), config.publicUrl]
+      .flatMap((value) => {
+        if (!value) return [];
+        try {
+          return [new URL(value).host.toLowerCase()];
+        } catch {
+          return [];
+        }
+      })
+      .filter((host, index, hosts) => hosts.indexOf(host) === index);
+
+  const sendHostRequestResult = <A>(
+    res: NodeHttp.ServerResponse,
+    result: HostRequestResult<A>,
+  ): void => {
+    if (result.ok) {
+      sendJson(res, 200, result.value, config.corsOrigin);
+    } else {
+      sendJson(res, result.status, result.body, config.corsOrigin);
+    }
   };
 
   const handleRequest = async (req: NodeHttp.IncomingMessage, res: NodeHttp.ServerResponse) => {
@@ -1502,6 +1706,116 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
       return;
     }
 
+    // T4 Connect host requests: host side, authenticated by proofs signed with the host's own key.
+    if (method === "POST" && pathname === "/v1/host-requests") {
+      const rateKey = getRequestIp(req);
+      const rate = hostRequestCreateLimiter.check(rateKey);
+      if (!rate.allowed) {
+        sendJson(
+          res,
+          429,
+          {
+            _tag: "RelayHostRequestRateLimitedError",
+            code: "host_request_rate_limited",
+            traceId,
+          },
+          config.corsOrigin,
+          { "retry-after": String(rate.retryAfterSeconds) },
+        );
+        return;
+      }
+      hostRequestCreateLimiter.recordFailure(rateKey);
+      const body = await readJsonBody<{ proof?: unknown }>(req);
+      sendHostRequestResult(
+        res,
+        hostRequests.create({
+          proof: body?.proof,
+          audienceHosts: hostRequestAudienceHosts(req),
+          traceId,
+        }),
+      );
+      return;
+    }
+
+    const hostActionMatch =
+      method === "POST"
+        ? /^\/v1\/host-requests\/([^/]+)\/(poll|cancel|link)$/u.exec(pathname)
+        : null;
+    if (hostActionMatch?.[1] && hostActionMatch[2]) {
+      const requestId = decodeURIComponent(hostActionMatch[1]);
+      const body = await readJsonBody<{ proof?: unknown }>(req);
+      const action = hostActionMatch[2];
+      if (action === "link") {
+        const result = hostRequests.link({ requestId, proof: body?.proof, baseUrl, traceId });
+        if (result.ok) {
+          sendJson(res, result.value.status, result.value.body, config.corsOrigin);
+        } else {
+          sendJson(res, result.status, result.body, config.corsOrigin);
+        }
+        return;
+      }
+      const input = {
+        requestId,
+        proof: body?.proof,
+        audienceHosts: hostRequestAudienceHosts(req),
+        traceId,
+      };
+      sendHostRequestResult(
+        res,
+        action === "poll" ? hostRequests.poll(input) : hostRequests.cancel(input),
+      );
+      return;
+    }
+
+    // T4 Connect host requests: account side, for a signed-in device.
+    if (method === "GET" && pathname === "/v1/client/host-requests") {
+      const auth = authenticateUserBearer(req);
+      if (!auth.ok) {
+        sendJson(
+          res,
+          401,
+          { _tag: "RelayAuthInvalidError", code: "auth_invalid", reason: auth.reason, traceId },
+          config.corsOrigin,
+        );
+        return;
+      }
+      sendJson(res, 200, { requests: hostRequests.list(auth.user) }, config.corsOrigin);
+      return;
+    }
+
+    const clientHostActionMatch =
+      method === "POST"
+        ? /^\/v1\/client\/host-requests\/([^/]+)\/(approve|reject)$/u.exec(pathname)
+        : null;
+    if (clientHostActionMatch?.[1] && clientHostActionMatch[2]) {
+      const auth = authenticateUserBearer(req);
+      if (!auth.ok) {
+        sendJson(
+          res,
+          401,
+          { _tag: "RelayAuthInvalidError", code: "auth_invalid", reason: auth.reason, traceId },
+          config.corsOrigin,
+        );
+        return;
+      }
+      const requestId = decodeURIComponent(clientHostActionMatch[1]);
+      if (clientHostActionMatch[2] === "approve") {
+        const body = await readJsonBody<{ hostKeyThumbprint?: unknown }>(req);
+        sendHostRequestResult(
+          res,
+          hostRequests.approve({
+            user: auth.user,
+            requestId,
+            hostKeyThumbprint: body?.hostKeyThumbprint,
+            traceId,
+          }),
+        );
+      } else {
+        sendHostRequestResult(res, hostRequests.reject({ user: auth.user, requestId, traceId }));
+      }
+      return;
+    }
+
     if (method === "GET" && pathname === "/v1/client/t3chat-link") {
       const auth = authenticateUserBearer(req);
       if (!auth.ok) {
@@ -1570,163 +1884,16 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
         liveActivitiesEnabled?: boolean;
         managedTunnelsEnabled?: boolean;
       }>(req);
-      const proofToken = body?.proof?.trim();
-      if (!proofToken) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "invalid_signature_or_scope", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      // Extract environmentPublicKey from unverified payload, then verify JWT signature with it.
-      const parts = proofToken.split(".");
-      if (parts.length !== 3 || !parts[1]) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "invalid_signature_or_scope", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-      let unverified: Partial<RelayEnvironmentLinkProofPayload>;
-      try {
-        unverified = JSON.parse(
-          Buffer.from(parts[1], "base64url").toString("utf8"),
-        ) as Partial<RelayEnvironmentLinkProofPayload>;
-      } catch {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "invalid_signature_or_scope", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      if (!unverified.environmentPublicKey || !unverified.environmentId || !unverified.challenge) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "invalid_signature_or_scope", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      const verified = verifyEdDsaJwtWithPem<RelayEnvironmentLinkProofPayload>(
-        unverified.environmentPublicKey,
-        proofToken,
-        RELAY_LINK_PROOF_TYP,
-      );
-      if (!verified) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "invalid_signature_or_scope", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      if (verified.descriptor?.environmentId !== verified.environmentId) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "descriptor_mismatch", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      const nowIso = new Date().toISOString();
-      const consumed = db.consumeLinkChallenge(verified.challenge, auth.user.id, nowIso);
-      if (!consumed) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "challenge_invalid", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      // Anti-hijack: refuse to relink an active environment under a different key until unlinked.
-      const existing = db.findEnvironmentById(verified.environmentId);
-      if (
-        existing &&
-        existing.environmentPublicKey.trim() !== verified.environmentPublicKey.trim()
-      ) {
-        sendJson(
-          res,
-          400,
-          { code: "environment_link_proof_invalid", reason: "environment_key_mismatch", traceId },
-          config.corsOrigin,
-        );
-        return;
-      }
-
-      const tunnelToken = randomToken(32);
-      const environmentCredential = randomToken(32);
-      const useManagedTunnel = body?.managedTunnelsEnabled !== false;
-      const endpoint = useManagedTunnel
-        ? makeEnvironmentEndpoint(baseUrl, verified.environmentId)
-        : {
-            httpBaseUrl: verified.endpoint.httpBaseUrl,
-            wsBaseUrl: verified.endpoint.wsBaseUrl,
-            providerKind: "manual" as const,
-          };
-
-      const relayIssuer = normalizeRelayIssuer(verified.aud || baseUrl);
-      db.upsertEnvironment({
-        environmentId: verified.environmentId,
+      const outcome = linkEnvironment({
         userId: auth.user.id,
-        label: verified.descriptor.label || verified.environmentId,
-        environmentPublicKey: verified.environmentPublicKey.trim(),
-        providerKind: endpoint.providerKind,
-        httpBaseUrl: endpoint.httpBaseUrl,
-        wsBaseUrl: endpoint.wsBaseUrl,
-        relayIssuer,
-        tunnelTokenHash: sha256Hex(tunnelToken),
-        environmentCredentialHash: sha256Hex(environmentCredential),
+        proof: body?.proof,
         notificationsEnabled: Boolean(body?.notificationsEnabled),
         liveActivitiesEnabled: Boolean(body?.liveActivitiesEnabled),
-        holdWebhooksWhileOffline: false,
-        linkedAt: nowIso,
-        lastSeenAt: existing?.lastSeenAt ?? null,
+        managedTunnelsEnabled: body?.managedTunnelsEnabled !== false,
+        baseUrl,
+        traceId,
       });
-
-      presenceHub.publish(auth.user.id, {
-        type: "environment_linked",
-        environmentId: verified.environmentId,
-        timestamp: nowIso,
-      });
-
-      sendJson(
-        res,
-        200,
-        {
-          ok: true,
-          cloudUserId: auth.user.id,
-          environmentId: verified.environmentId,
-          endpoint,
-          endpointRuntime: useManagedTunnel
-            ? {
-                providerKind: "t3_relay" as const,
-                connectorToken: tunnelToken,
-                tunnelId: verified.environmentId,
-                tunnelName: verified.descriptor.label || verified.environmentId,
-              }
-            : null,
-          relayIssuer,
-          environmentCredential,
-          cloudMintPublicKey: keyPair.publicKeyPem,
-        },
-        config.corsOrigin,
-      );
+      sendJson(res, outcome.status, outcome.body, config.corsOrigin);
       return;
     }
 

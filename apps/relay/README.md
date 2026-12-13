@@ -33,6 +33,16 @@ T4_RELAY_DATA_DIR=~/.t4-relay node apps/relay/src/bin.ts user create admin 'chan
 T4_RELAY_PORT=8787 T4_RELAY_DATA_DIR=~/.t4-relay node apps/relay/src/bin.ts serve
 ```
 
+## Adding a Headless Machine
+
+On a machine without a browser (a VPS, NAS, or container), ask to join an account instead of signing in there:
+
+```bash
+t4 connect --for alice --relay relay.example.com
+```
+
+The machine never receives the account's password or token. A device signed in as `alice` sees the request in **T4 Connect**, checks that the printed code matches, and approves it. Keep `t4 serve` (or the background service) running on the machine so it can link after approval.
+
 ## Managing Accounts
 
 ```bash

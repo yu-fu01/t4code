@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { hostRequestCode } from "@t3tools/shared/hostRequest";
 import * as RelayClient from "@t3tools/shared/relayClient";
+import { parseRelayServerUrlInput } from "@t3tools/shared/relayUrl";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,7 +20,8 @@ import { acquireRelayClientForLink, requireConnectAllowed, runCloudCommand } fro
 import { resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
-const ADDRESS_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+// An email for T4 Connect; a self-hosted relay addresses accounts by username.
+const ADDRESS_PATTERN = /^\S{1,320}$/u;
 const ALREADY_LINKED = "This machine is already linked to T4 Connect. Nothing changed.";
 const ALREADY_LINKED_JSON = JSON.stringify({ status: "already_linked", message: ALREADY_LINKED });
 
@@ -31,7 +33,13 @@ const jsonFlag = Flag.Boolean("json").pipe(
 export const hostRequestFlags = {
   for: Flag.String("for").pipe(
     Flag.withDescription(
-      "Ask to add this machine to the T3 account with this verified email. Someone signed in to that account approves it from another device. This machine never receives the account's sign-in.",
+      "Ask to add this machine to the T4 Connect account with this email (or username, on a self-hosted relay). Someone signed in to that account approves it from another device. This machine never receives the account's sign-in.",
+    ),
+    Flag.optional,
+  ),
+  relay: Flag.String("relay").pipe(
+    Flag.withDescription(
+      "Self-hosted relay to send the request to, e.g. relay.example.com or http://192.168.1.10:8787. Only with --for.",
     ),
     Flag.optional,
   ),
@@ -90,32 +98,48 @@ const ensureBackgroundServer = Effect.fn("cli.connect.request_service")(function
 });
 
 /**
- * `t4 connect --for <email>`: files a request, makes sure the background server runs, and exits.
+ * `t4 connect --for <account>`: files a request, makes sure the background server runs, and exits.
  * The server links after approval, even across restarts.
  */
 export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(function* (flags: {
   readonly baseDir: Option.Option<string>;
   readonly address: string;
+  readonly relay: Option.Option<string>;
   readonly json: boolean;
 }) {
-  if (!hasCloudPublicConfig) return yield* fail("T4 Connect is unavailable in this build.");
+  const selfHostedRelayUrl = Option.isSome(flags.relay)
+    ? parseRelayServerUrlInput(flags.relay.value)
+    : null;
+  if (Option.isSome(flags.relay) && selfHostedRelayUrl === null) {
+    return yield* fail("Enter a valid relay address, e.g. relay.example.com.");
+  }
+  if (selfHostedRelayUrl === null && !hasCloudPublicConfig) {
+    return yield* fail(
+      "T4 Connect is unavailable in this build. Pass --relay <address> to use a self-hosted relay.",
+    );
+  }
   yield* requireConnectAllowed;
   const address = flags.address.trim();
-  if (!ADDRESS_PATTERN.test(address)) return yield* fail("Enter a valid email address.");
+  if (!ADDRESS_PATTERN.test(address)) {
+    return yield* fail("Enter the account's email, or its username on a self-hosted relay.");
+  }
   // An existing link stays. Unlinking first is an explicit choice.
   if (yield* HostEnrollment.isLinkedLocally) {
     return yield* Console.log(flags.json ? ALREADY_LINKED_JSON : ALREADY_LINKED);
   }
 
-  const installed = yield* acquireRelayClientForLink(
-    yield* RelayClient.RelayClient,
-    () => Effect.succeed(true),
-    () => Effect.void,
-  );
-  if (Option.isNone(installed)) return yield* fail("Could not install the T3 relay client.");
+  // A self-hosted relay tunnels over its own WebSocket and needs no cloudflared.
+  if (selfHostedRelayUrl === null) {
+    const installed = yield* acquireRelayClientForLink(
+      yield* RelayClient.RelayClient,
+      () => Effect.succeed(true),
+      () => Effect.void,
+    );
+    if (Option.isNone(installed)) return yield* fail("Could not install the T3 relay client.");
+  }
 
   const record = yield* HostEnrollment.createHostRequest({
-    relayUrl: yield* relayUrlConfig,
+    relayUrl: selfHostedRelayUrl ?? (yield* relayUrlConfig),
     address,
     reported: yield* HostEnrollment.hostReported(packageJson.version),
   }).pipe(
@@ -131,7 +155,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
     flags.json
       ? toJson(record, { service })
       : [
-          `Asked to add this machine to the T3 account for ${record.maskedAddress}.`,
+          `Asked to add this machine to the T4 Connect account for ${record.maskedAddress}.`,
           "",
           `  Verification code  ${codeOf(record)}`,
           `  Expires            ${record.expiresAt}`,
@@ -169,7 +193,7 @@ const describeStatus = (record: HostEnrollment.LocalHostRequest) => {
     case "expired":
     case "failed":
       return `${record.status[0]!.toUpperCase()}${record.status.slice(1)}. ${
-        record.lastError ?? "Run `t4 connect --for <email>` to ask again."
+        record.lastError ?? "Run `t4 connect --for <account>` to ask again."
       }`;
   }
 };

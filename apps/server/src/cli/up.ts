@@ -511,6 +511,10 @@ export const connectCommand = Command.make("connect", {
       command: "t4 connect --for you@example.com --json",
       description: "Ask to join that account. Approve from a signed-in device, even hours later.",
     },
+    {
+      command: "t4 connect --for alice --relay relay.example.com",
+      description: "Ask to join the account alice on a self-hosted relay.",
+    },
     { command: "t4 connect request status", description: "Check that request." },
   ]),
   Command.withHandler((flags) =>
@@ -521,7 +525,14 @@ export const connectCommand = Command.make("connect", {
           return yield* requestHostEnrollment({
             baseDir: flags.baseDir,
             address: flags.for.value,
+            relay: flags.relay,
             json: flags.json,
+          });
+        }
+        if (Option.isSome(flags.relay)) {
+          return yield* new CliError.UserError({
+            cause: "connect",
+            userMessage: "--relay needs --for.",
           });
         }
         if (flags.json) {
@@ -541,6 +552,48 @@ export const connectCommand = Command.make("connect", {
     ),
   ),
   Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
+);
+
+/**
+ * `t4 connect` in a build without T4 Connect public configuration: only a host request to a
+ * self-hosted relay, which needs no sign-in on this machine.
+ */
+export const selfHostedConnectCommand = Command.make("connect", {
+  ...projectLocationFlags,
+  ...hostRequestFlags,
+}).pipe(
+  Command.withDescription(
+    "Ask a device signed in to a self-hosted T4 Connect relay to add this machine.",
+  ),
+  Command.withExamples([
+    {
+      command: "t4 connect --for alice --relay relay.example.com",
+      description: "Ask to join the account alice. Approve from a signed-in device.",
+    },
+    { command: "t4 connect request status", description: "Check that request." },
+  ]),
+  Command.withHandler((flags) =>
+    runCloudCommand(
+      flags,
+      Effect.gen(function* () {
+        if (Option.isNone(flags.for) || Option.isNone(flags.relay)) {
+          return yield* new CliError.UserError({
+            cause: "connect",
+            userMessage:
+              "This build has no T4 Connect sign-in. Use `t4 connect --for <username> --relay <address>` to join a self-hosted relay.",
+          });
+        }
+        return yield* requestHostEnrollment({
+          baseDir: flags.baseDir,
+          address: flags.for.value,
+          relay: flags.relay,
+          json: flags.json,
+        });
+      }),
+      { quietLogs: true },
+    ),
+  ),
+  Command.withSubcommands([connectRequestCommand]),
 );
 
 /** `t4 status --json`, for scripts and agents. */

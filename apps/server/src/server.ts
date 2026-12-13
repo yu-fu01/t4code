@@ -1268,27 +1268,27 @@ const layerMakeServer = Layer.unwrap(
                   : Effect.void,
               ),
             );
-            if (hasCloudPublicConfig) {
-              yield* HostEnrollment.runHostEnrollment((record, challenge) =>
-                cloudLink
-                  .linkFromHostRequest(localOrigin, {
-                    relayUrl: record.relayUrl,
-                    requestId: record.requestId,
-                    challenge,
-                  })
-                  .pipe(
-                    // A failed install can still leave a usable link; let registration recover it.
-                    Effect.tapError(() => registerAfterLink),
-                    Effect.tap((linked) =>
-                      linked
-                        ? Effect.logInfo("T4 Connect host request linked").pipe(
-                            Effect.andThen(registerAfterLink),
-                          )
-                        : Effect.void,
-                    ),
+            // Not gated on the build's T3 Connect config: `t4 connect --for --relay` targets a
+            // self-hosted relay, and with no saved request this only reads one local secret.
+            yield* HostEnrollment.runHostEnrollment((record, challenge) =>
+              cloudLink
+                .linkFromHostRequest(localOrigin, {
+                  relayUrl: record.relayUrl,
+                  requestId: record.requestId,
+                  challenge,
+                })
+                .pipe(
+                  // A failed install can still leave a usable link; let registration recover it.
+                  Effect.tapError(() => registerAfterLink),
+                  Effect.tap((linked) =>
+                    linked
+                      ? Effect.logInfo("T4 Connect host request linked").pipe(
+                          Effect.andThen(registerAfterLink),
+                        )
+                      : Effect.void,
                   ),
-              ).pipe(Effect.forkScoped);
-            }
+                ),
+            ).pipe(Effect.forkScoped);
             // Jitter registrations so update waves do not hit the relay simultaneously.
             if (!startedConfirmed && desiredCliLinkMode !== "publish_only") {
               const jitter = yield* Random.nextIntBetween(

@@ -8,15 +8,22 @@ import {
   RelayEnvironmentConnectScope,
   RelayEnvironmentStatusScope,
   RelayJwtSubjectTokenType,
+  RelayEnvironmentLinkResponse,
+  RelayHostRequestHostView,
+  RelayListHostRequestsResponse,
   RelayMobileRegistrationScope,
+  RelayProtectedError,
 } from "@t3tools/contracts/relay";
+import * as Schema from "effect/Schema";
 import {
   computeDpopAccessTokenHash,
   computeDpopJwkThumbprint,
   type DpopPublicJwk,
 } from "@t3tools/shared/dpop";
+import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
 import {
   RELAY_ACTIVITY_PUBLISH_TYP,
+  RELAY_HOST_REQUEST_TYP,
   RELAY_HEALTH_RESPONSE_TYP,
   RELAY_LINK_PROOF_TYP,
   RELAY_MINT_RESPONSE_TYP,
@@ -36,6 +43,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadRelayServerConfig } from "./config.ts";
 import { signEdDsaJwt, verifyEdDsaJwtWithPem } from "./crypto.ts";
 import { createRelayServer, type RunningRelayServer } from "./server.ts";
+
+const decodeHostView = Schema.decodeUnknownSync(RelayHostRequestHostView);
+const decodeError = Schema.decodeUnknownSync(RelayProtectedError);
+const decodeHostRequestList = Schema.decodeUnknownSync(RelayListHostRequestsResponse);
+const decodeLinkResponse = Schema.decodeUnknownSync(RelayEnvironmentLinkResponse);
 
 function makeTestDpopSigner() {
   const { privateKey, publicKey } = NodeCrypto.generateKeyPairSync("ec", {
@@ -1044,5 +1056,260 @@ describe("t4-relay self-hosted server", () => {
     });
     expect(registerRes.status).toBe(200);
     expect(await registerRes.json()).toEqual({ ok: true });
+  });
+
+  it("lets a signed-in account approve a host request that then links exactly once", async () => {
+    const { baseUrl } = await startTestRelay();
+
+    const login = async (username: string, password: string) =>
+      (
+        (await (
+          await fetch(`${baseUrl}/v1/auth/login`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ username, password }),
+          })
+        ).json()) as { user: { id: string }; accessToken: string }
+      ).accessToken;
+    const adminToken = await login("admin", "admin-password-123");
+    await fetch(`${baseUrl}/v1/admin/users`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${adminToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ username: "bob", password: "bob-password-123" }),
+    });
+    const bobToken = await login("bob", "bob-password-123");
+
+    const envKeys = NodeCrypto.generateKeyPairSync("ed25519");
+    const envPublicPem = envKeys.publicKey.export({ type: "spki", format: "pem" }).toString();
+    const envId = "env-headless-1";
+    const thumbprint = hostKeyThumbprint(envPublicPem)!;
+    const hostProof = (claims: Record<string, unknown>) => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      return signEdDsaJwt(envKeys.privateKey, RELAY_HOST_REQUEST_TYP, {
+        iss: `t3-env:${envId}`,
+        aud: baseUrl,
+        sub: envId,
+        jti: NodeCrypto.randomUUID(),
+        iat: nowSec,
+        exp: nowSec + 300,
+        environmentId: envId,
+        environmentPublicKey: envPublicPem.trim(),
+        ...claims,
+      });
+    };
+    const postHost = (path: string, proof: string) =>
+      fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ proof }),
+      });
+    const client = (token: string, path: string, body?: unknown) =>
+      fetch(`${baseUrl}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const createClaims = {
+      action: "create",
+      address: "Admin",
+      managedTunnelsEnabled: true,
+      reported: { hostName: "nas", platform: "linux", arch: "x64", version: "0.1.15" },
+    };
+
+    // The host files a request addressed to the admin username, case-insensitively.
+    const createRes = await postHost("/v1/host-requests", hostProof(createClaims));
+    expect(createRes.status).toBe(200);
+    const created = decodeHostView(await createRes.json());
+    expect(created).toMatchObject({ status: "pending", challenge: null });
+
+    // A retry with the same inputs reuses the request; a replayed proof is refused.
+    const retryProof = hostProof(createClaims);
+    const retry = decodeHostView(await (await postHost("/v1/host-requests", retryProof)).json());
+    expect(retry.requestId).toBe(created.requestId);
+    const replay = await postHost("/v1/host-requests", retryProof);
+    expect(replay.status).toBe(400);
+    expect(decodeError(await replay.json())).toMatchObject({
+      _tag: "RelayHostRequestInvalidError",
+      reason: "invalid_proof",
+    });
+
+    // Only the addressed account sees it; another account gets "not found" for every action.
+    const adminList = decodeHostRequestList(
+      await (await client(adminToken, "/v1/client/host-requests")).json(),
+    );
+    expect(adminList.requests).toHaveLength(1);
+    expect(adminList.requests[0]).toMatchObject({
+      requestId: created.requestId,
+      hostKeyThumbprint: thumbprint,
+      reported: { hostName: "nas" },
+      observed: null,
+    });
+    const bobList = (await (await client(bobToken, "/v1/client/host-requests")).json()) as {
+      requests: unknown[];
+    };
+    expect(bobList.requests).toEqual([]);
+    const bobApprove = await client(
+      bobToken,
+      `/v1/client/host-requests/${created.requestId}/approve`,
+      { hostKeyThumbprint: thumbprint },
+    );
+    expect(bobApprove.status).toBe(404);
+    expect(decodeError(await bobApprove.json())._tag).toBe("RelayHostRequestNotFoundError");
+
+    // Approval names the exact key; a different thumbprint is refused.
+    const wrongKey = await client(
+      adminToken,
+      `/v1/client/host-requests/${created.requestId}/approve`,
+      { hostKeyThumbprint: "not-the-key" },
+    );
+    expect(wrongKey.status).toBe(400);
+    const pendingPoll = decodeHostView(
+      await (
+        await postHost(
+          `/v1/host-requests/${created.requestId}/poll`,
+          hostProof({ action: "poll", requestId: created.requestId }),
+        )
+      ).json(),
+    );
+    expect(pendingPoll).toMatchObject({ status: "pending", challenge: null });
+
+    const approveRes = await client(
+      adminToken,
+      `/v1/client/host-requests/${created.requestId}/approve`,
+      { hostKeyThumbprint: thumbprint },
+    );
+    expect(approveRes.status).toBe(200);
+    expect(await approveRes.json()).toMatchObject({ status: "approved" });
+    const approveAgain = await client(
+      adminToken,
+      `/v1/client/host-requests/${created.requestId}/approve`,
+      { hostKeyThumbprint: thumbprint },
+    );
+    expect(approveAgain.status).toBe(409);
+    expect(decodeError(await approveAgain.json())).toMatchObject({
+      _tag: "RelayHostRequestConflictError",
+      status: "approved",
+    });
+
+    // The approved host's poll carries a link challenge, the same one until it nears expiry.
+    const pollApproved = () =>
+      postHost(
+        `/v1/host-requests/${created.requestId}/poll`,
+        hostProof({ action: "poll", requestId: created.requestId }),
+      ).then(async (res) => decodeHostView(await res.json()));
+    const approvedPoll = await pollApproved();
+    expect(approvedPoll.status).toBe("approved");
+    expect(approvedPoll.challenge).toEqual(expect.any(String));
+    expect((await pollApproved()).challenge).toBe(approvedPoll.challenge);
+
+    const linkProof = (signer: NodeCrypto.KeyObject, publicPem: string, challenge: string) => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      return signEdDsaJwt(signer, RELAY_LINK_PROOF_TYP, {
+        iss: `t3-env:${envId}`,
+        aud: baseUrl,
+        sub: envId,
+        jti: NodeCrypto.randomUUID(),
+        iat: nowSec,
+        exp: nowSec + 120,
+        challenge,
+        environmentId: envId,
+        environmentPublicKey: publicPem.trim(),
+        descriptor: {
+          environmentId: envId,
+          label: "NAS",
+          platform: { os: "linux", arch: "x64" },
+        },
+        endpoint: {
+          httpBaseUrl: "http://127.0.0.1:3773",
+          wsBaseUrl: "ws://127.0.0.1:3773",
+          providerKind: "t3_relay",
+        },
+        origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+        scopes: ["agent_activity_notifications", "managed_tunnels"],
+      });
+    };
+
+    // Someone else's key cannot spend the approval.
+    const intruder = NodeCrypto.generateKeyPairSync("ed25519");
+    const intruderPem = intruder.publicKey.export({ type: "spki", format: "pem" }).toString();
+    const hijack = await postHost(
+      `/v1/host-requests/${created.requestId}/link`,
+      linkProof(intruder.privateKey, intruderPem, approvedPoll.challenge!),
+    );
+    expect(hijack.status).toBe(400);
+    expect(decodeError(await hijack.json())).toMatchObject({ reason: "key_mismatch" });
+
+    const linkRes = await postHost(
+      `/v1/host-requests/${created.requestId}/link`,
+      linkProof(envKeys.privateKey, envPublicPem, approvedPoll.challenge!),
+    );
+    expect(linkRes.status).toBe(200);
+    const linked = decodeLinkResponse(await linkRes.json());
+    expect(linked.environmentId).toBe(envId);
+    expect(linked.endpoint.httpBaseUrl).toBe(`${baseUrl}/e/${envId}`);
+    const adminEnvs = (await (await client(adminToken, "/v1/environments")).json()) as {
+      environments: Array<{ environmentId: string }>;
+    };
+    expect(adminEnvs.environments.map((env) => env.environmentId)).toContain(envId);
+
+    // The approval is spent: linking again conflicts, the poll reports `linked`, the list is empty.
+    const relink = await postHost(
+      `/v1/host-requests/${created.requestId}/link`,
+      linkProof(envKeys.privateKey, envPublicPem, approvedPoll.challenge!),
+    );
+    expect(relink.status).toBe(409);
+    expect(await pollApproved()).toMatchObject({ status: "linked", challenge: null });
+    expect(
+      (
+        (await (await client(adminToken, "/v1/client/host-requests")).json()) as {
+          requests: unknown[];
+        }
+      ).requests,
+    ).toEqual([]);
+
+    // A new request can be rejected, and a cancelled one cannot be approved.
+    const second = decodeHostView(
+      await (await postHost("/v1/host-requests", hostProof(createClaims))).json(),
+    );
+    expect(second.requestId).not.toBe(created.requestId);
+    const rejectRes = await client(
+      adminToken,
+      `/v1/client/host-requests/${second.requestId}/reject`,
+      {},
+    );
+    expect(await rejectRes.json()).toMatchObject({ status: "rejected" });
+    const third = decodeHostView(
+      await (await postHost("/v1/host-requests", hostProof(createClaims))).json(),
+    );
+    const cancelled = decodeHostView(
+      await (
+        await postHost(
+          `/v1/host-requests/${third.requestId}/cancel`,
+          hostProof({ action: "cancel", requestId: third.requestId }),
+        )
+      ).json(),
+    );
+    expect(cancelled.status).toBe("cancelled");
+    const lateApprove = await client(
+      adminToken,
+      `/v1/client/host-requests/${third.requestId}/approve`,
+      { hostKeyThumbprint: thumbprint },
+    );
+    expect(lateApprove.status).toBe(409);
+
+    // A proof for another relay is refused.
+    const nowSec = Math.floor(Date.now() / 1000);
+    const foreign = signEdDsaJwt(envKeys.privateKey, RELAY_HOST_REQUEST_TYP, {
+      iss: `t3-env:${envId}`,
+      aud: "https://other-relay.example",
+      sub: envId,
+      jti: NodeCrypto.randomUUID(),
+      iat: nowSec,
+      exp: nowSec + 300,
+      environmentId: envId,
+      environmentPublicKey: envPublicPem.trim(),
+      ...createClaims,
+    });
+    expect((await postHost("/v1/host-requests", foreign)).status).toBe(400);
   });
 });

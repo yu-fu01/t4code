@@ -22,6 +22,12 @@ Save the code the command prints. You can close the terminal. Within 7 days, ope
 
 Run `t4 connect request status` to check progress or `t4 connect request cancel` to withdraw the request. If setup fails after the machine uses your approval, run the command again and approve the new code.
 
+On a self-hosted relay, name the account by its username and pass the relay's address:
+
+```sh
+t4 connect --for alice --relay relay.example.com
+```
+
 ### Name your environments
 
 Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Environments**, run `t4 environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Connected devices show the new name right away.

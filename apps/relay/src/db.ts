@@ -78,6 +78,36 @@ export interface StoredLinkChallenge {
   readonly usedAt: string | null;
 }
 
+export type StoredHostRequestStatus =
+  | "pending"
+  | "approved"
+  | "linked"
+  | "rejected"
+  | "cancelled"
+  | "expired";
+
+export interface StoredHostRequest {
+  readonly requestId: string;
+  readonly environmentId: string;
+  readonly environmentPublicKey: string;
+  readonly hostKeyThumbprint: string;
+  readonly addressDigest: string;
+  readonly managedTunnelsEnabled: boolean;
+  readonly reportedJson: string;
+  readonly status: StoredHostRequestStatus;
+  readonly approverUserId: string | null;
+  readonly linkChallenge: string | null;
+  readonly linkChallengeExpiresAt: string | null;
+  readonly createdAt: string;
+  readonly lastSeenAt: string;
+  readonly expiresAt: string;
+  readonly decidedAt: string | null;
+}
+
+export type HostRequestCreateResult =
+  | { readonly _tag: "created" | "reused"; readonly row: StoredHostRequest }
+  | { readonly _tag: "rate_limited" };
+
 export class RelayDatabase {
   private readonly db: NodeSqlite.DatabaseSync;
 
@@ -185,6 +215,34 @@ export class RelayDatabase {
       );
 
       CREATE INDEX IF NOT EXISTS idx_agent_activity_rows_user_id ON agent_activity_rows(user_id);
+
+      CREATE TABLE IF NOT EXISTS host_requests (
+        request_id TEXT PRIMARY KEY,
+        environment_id TEXT NOT NULL,
+        environment_public_key TEXT NOT NULL,
+        host_key_thumbprint TEXT NOT NULL,
+        address_digest TEXT NOT NULL,
+        managed_tunnels_enabled INTEGER NOT NULL,
+        reported_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        approver_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+        link_challenge TEXT,
+        link_challenge_expires_at TEXT,
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        decided_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_host_requests_address ON host_requests(address_digest, created_at);
+      CREATE INDEX IF NOT EXISTS idx_host_requests_expires ON host_requests(expires_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_host_requests_active_key
+        ON host_requests(environment_id, host_key_thumbprint) WHERE status IN ('pending', 'approved');
+
+      CREATE TABLE IF NOT EXISTS host_request_proofs (
+        proof_key TEXT PRIMARY KEY,
+        expires_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -771,6 +829,227 @@ export class RelayDatabase {
       stateJson: row.state_json,
       updatedAt: row.updated_at,
     }));
+  }
+
+  /**
+   * Reuses this key's identical live request. Otherwise cancels the key's other active requests
+   * and inserts `row`, unless the address already has `maxPendingPerAddress` other pending ones.
+   */
+  createHostRequest(input: {
+    readonly row: StoredHostRequest;
+    readonly now: string;
+    readonly maxPendingPerAddress: number;
+  }): HostRequestCreateResult {
+    const { row, now } = input;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      // Frees the active-key unique index from rows that expired without being touched.
+      this.db
+        .prepare(
+          `UPDATE host_requests SET status = 'expired'
+           WHERE environment_id = ? AND host_key_thumbprint = ?
+             AND status IN ('pending', 'approved') AND expires_at <= ?`,
+        )
+        .run(row.environmentId, row.hostKeyThumbprint, now);
+      const current = this.db
+        .prepare(
+          `SELECT * FROM host_requests
+           WHERE environment_id = ? AND host_key_thumbprint = ? AND status IN ('pending', 'approved')
+           LIMIT 1`,
+        )
+        .get(row.environmentId, row.hostKeyThumbprint) as Record<string, unknown> | undefined;
+      if (
+        current !== undefined &&
+        current.address_digest === row.addressDigest &&
+        (Number(current.managed_tunnels_enabled) !== 0) === row.managedTunnelsEnabled
+      ) {
+        this.db
+          .prepare("UPDATE host_requests SET last_seen_at = ? WHERE request_id = ?")
+          .run(now, String(current.request_id));
+        this.db.exec("COMMIT");
+        return { _tag: "reused", row: this.mapHostRequestRow({ ...current, last_seen_at: now }) };
+      }
+      const pending = this.db
+        .prepare(
+          `SELECT count(*) AS count FROM host_requests
+           WHERE address_digest = ? AND status = 'pending' AND expires_at > ?
+             AND NOT (environment_id = ? AND host_key_thumbprint = ?)`,
+        )
+        .get(row.addressDigest, now, row.environmentId, row.hostKeyThumbprint) as {
+        count: number;
+      };
+      if (Number(pending.count) >= input.maxPendingPerAddress) {
+        this.db.exec("COMMIT");
+        return { _tag: "rate_limited" };
+      }
+      this.db
+        .prepare(
+          `UPDATE host_requests SET status = 'cancelled', decided_at = ?
+           WHERE environment_id = ? AND host_key_thumbprint = ? AND status IN ('pending', 'approved')`,
+        )
+        .run(now, row.environmentId, row.hostKeyThumbprint);
+      this.db
+        .prepare(
+          `INSERT INTO host_requests (
+             request_id, environment_id, environment_public_key, host_key_thumbprint, address_digest,
+             managed_tunnels_enabled, reported_json, status, approver_user_id, link_challenge,
+             link_challenge_expires_at, created_at, last_seen_at, expires_at, decided_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          row.requestId,
+          row.environmentId,
+          row.environmentPublicKey,
+          row.hostKeyThumbprint,
+          row.addressDigest,
+          row.managedTunnelsEnabled ? 1 : 0,
+          row.reportedJson,
+          row.status,
+          row.approverUserId,
+          row.linkChallenge,
+          row.linkChallengeExpiresAt,
+          row.createdAt,
+          row.lastSeenAt,
+          row.expiresAt,
+          row.decidedAt,
+        );
+      this.db.exec("COMMIT");
+      return { _tag: "created", row };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  getHostRequest(requestId: string): StoredHostRequest | null {
+    const row = this.db
+      .prepare("SELECT * FROM host_requests WHERE request_id = ?")
+      .get(requestId) as Record<string, unknown> | undefined;
+    return row ? this.mapHostRequestRow(row) : null;
+  }
+
+  /** Live pending and approved requests for this address, newest first. */
+  listActiveHostRequests(addressDigest: string, now: string): ReadonlyArray<StoredHostRequest> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM host_requests
+         WHERE address_digest = ? AND status IN ('pending', 'approved') AND expires_at > ?
+         ORDER BY created_at DESC LIMIT 100`,
+      )
+      .all(addressDigest, now) as Array<Record<string, unknown>>;
+    return rows.map((row) => this.mapHostRequestRow(row));
+  }
+
+  /**
+   * Moves an unexpired row whose status is in `from` (and matches `match`) to `to`.
+   * Returns the updated row, or `null` when nothing moved.
+   */
+  transitionHostRequest(input: {
+    readonly requestId: string;
+    readonly from: ReadonlyArray<StoredHostRequestStatus>;
+    readonly to: StoredHostRequestStatus;
+    readonly now: string;
+    readonly match?: {
+      readonly approverUserId?: string;
+      readonly hostKeyThumbprint?: string;
+    };
+    readonly set?: {
+      readonly approverUserId?: string;
+      readonly decidedAt?: string;
+      readonly expiresAt?: string;
+    };
+  }): StoredHostRequest | null {
+    const assignments = ["status = ?"];
+    const values: Array<string> = [input.to];
+    if (input.set?.approverUserId !== undefined) {
+      assignments.push("approver_user_id = ?");
+      values.push(input.set.approverUserId);
+    }
+    if (input.set?.decidedAt !== undefined) {
+      assignments.push("decided_at = ?");
+      values.push(input.set.decidedAt);
+    }
+    if (input.set?.expiresAt !== undefined) {
+      assignments.push("expires_at = ?");
+      values.push(input.set.expiresAt);
+    }
+    if (input.to !== "approved") {
+      assignments.push("link_challenge = NULL", "link_challenge_expires_at = NULL");
+    }
+    const conditions = [
+      "request_id = ?",
+      `status IN (${input.from.map(() => "?").join(", ")})`,
+      "expires_at > ?",
+    ];
+    const conditionValues: Array<string> = [input.requestId, ...input.from, input.now];
+    if (input.match?.approverUserId !== undefined) {
+      conditions.push("approver_user_id = ?");
+      conditionValues.push(input.match.approverUserId);
+    }
+    if (input.match?.hostKeyThumbprint !== undefined) {
+      conditions.push("host_key_thumbprint = ?");
+      conditionValues.push(input.match.hostKeyThumbprint);
+    }
+    const result = this.db
+      .prepare(
+        `UPDATE host_requests SET ${assignments.join(", ")} WHERE ${conditions.join(" AND ")}`,
+      )
+      .run(...values, ...conditionValues);
+    return Number(result.changes) === 0 ? null : this.getHostRequest(input.requestId);
+  }
+
+  touchHostRequest(requestId: string, lastSeenAt: string): void {
+    this.db
+      .prepare("UPDATE host_requests SET last_seen_at = ? WHERE request_id = ?")
+      .run(lastSeenAt, requestId);
+  }
+
+  setHostRequestLinkChallenge(requestId: string, challenge: string, expiresAt: string): void {
+    this.db
+      .prepare(
+        `UPDATE host_requests SET link_challenge = ?, link_challenge_expires_at = ?
+         WHERE request_id = ? AND status = 'approved'`,
+      )
+      .run(challenge, expiresAt, requestId);
+  }
+
+  /** Records a host proof once. `false` when this key was already spent. */
+  consumeHostRequestProof(proofKey: string, expiresAt: string, now: string): boolean {
+    this.db.prepare("DELETE FROM host_request_proofs WHERE expires_at <= ?").run(now);
+    const result = this.db
+      .prepare(
+        "INSERT INTO host_request_proofs (proof_key, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+      )
+      .run(proofKey, expiresAt);
+    return Number(result.changes) > 0;
+  }
+
+  /** Deletes host requests that expired before `cutoff`, and link challenges past their expiry. */
+  pruneHostRequests(cutoff: string, now: string): void {
+    this.db.prepare("DELETE FROM host_requests WHERE expires_at < ?").run(cutoff);
+    this.db.prepare("DELETE FROM link_challenges WHERE expires_at <= ?").run(now);
+  }
+
+  private mapHostRequestRow(row: Record<string, unknown>): StoredHostRequest {
+    const optional = (value: unknown) =>
+      value === null || value === undefined ? null : String(value);
+    return {
+      requestId: String(row.request_id),
+      environmentId: String(row.environment_id),
+      environmentPublicKey: String(row.environment_public_key),
+      hostKeyThumbprint: String(row.host_key_thumbprint),
+      addressDigest: String(row.address_digest),
+      managedTunnelsEnabled: Number(row.managed_tunnels_enabled) !== 0,
+      reportedJson: String(row.reported_json),
+      status: String(row.status) as StoredHostRequestStatus,
+      approverUserId: optional(row.approver_user_id),
+      linkChallenge: optional(row.link_challenge),
+      linkChallengeExpiresAt: optional(row.link_challenge_expires_at),
+      createdAt: String(row.created_at),
+      lastSeenAt: String(row.last_seen_at),
+      expiresAt: String(row.expires_at),
+      decidedAt: optional(row.decided_at),
+    };
   }
 
   private mapMobileDeviceRow(row: Record<string, unknown>): StoredMobileDevice {
