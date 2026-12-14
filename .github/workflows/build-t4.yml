@@ -349,11 +349,13 @@ jobs:
           version="$(jq -r .version apps/desktop/package.json)"
           tag="${INPUT_TAG:-v$version}"
           mkdir out
-          shopt -s nullglob
-          for f in artifacts/t4code-linux-*/*.AppImage; do cp "$f" "out/T4-Code-$version-x86_64.AppImage"; done
-          for f in artifacts/t4code-linux-*/*.deb artifacts/t4code-windows-*/*.exe artifacts/t4code-macos-*/*.dmg; do cp "$f" out/; done
-          for f in artifacts/t4code-android-*/*.apk; do cp "$f" "out/T4-Code-$version-arm64-v8a.apk"; done
-          for f in artifacts/t4code-ios-*/*.ipa; do cp "$f" "out/T4-Code-$version-unsigned.ipa"; done
+          # A single downloaded artifact is extracted without its own subdirectory.
+          shopt -s nullglob globstar
+          for f in artifacts/**/*.AppImage; do cp "$f" "out/T4-Code-$version-x86_64.AppImage"; done
+          for f in artifacts/**/*.deb artifacts/**/*.exe artifacts/**/*.dmg; do cp "$f" out/; done
+          for f in artifacts/**/*.apk; do cp "$f" "out/T4-Code-$version-arm64-v8a.apk"; done
+          for f in artifacts/**/*.ipa; do cp "$f" "out/T4-Code-$version-unsigned.ipa"; done
+          if [[ -z "$(ls out)" ]]; then echo "No installers were built." >&2; exit 1; fi
           ls -lh out
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
