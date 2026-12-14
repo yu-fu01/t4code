@@ -194,6 +194,8 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  /** Tag or version string of an Android GitHub release the user chose to skip. */
+  readonly skippedAndroidUpdateVersion?: string;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -295,6 +297,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    skippedAndroidUpdateVersion?: string;
   } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
@@ -514,6 +517,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
+  }
+  if (
+    typeof parsed.skippedAndroidUpdateVersion === "string" &&
+    parsed.skippedAndroidUpdateVersion.trim().length > 0
+  ) {
+    preferences.skippedAndroidUpdateVersion = parsed.skippedAndroidUpdateVersion.trim();
   }
   return preferences;
 }

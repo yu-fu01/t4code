@@ -17,18 +17,18 @@ T4 Code 与上游 T3 Code 一样，在你自己的机器上运行编码 Agent（
 
 ## 与 T3 Code 的区别
 
-| 项目           | T3 Code（上游）                    | T4 Code（本分支）                                                          |
-| -------------- | ---------------------------------- | -------------------------------------------------------------------------- |
-| 命令行         | `t3`                               | `t4`                                                                       |
-| 数据目录       | `~/.t3`                            | `~/.t4`                                                                    |
-| 默认端口       | `3773`                             | `3874`                                                                     |
-| URL Scheme     | `t3code://`                        | `t4code://`（另有 `t4code-dev://`、`t4code-preview://`）                   |
-| 应用 ID / 包名 | `com.t3tools.t3code`               | `com.example.t4code`（桌面端、iOS、Android 均独立）                        |
-| 远程中继       | T3 Connect（官方托管，需 T3 账号） | T4 Connect（[`apps/relay`](./apps/relay/README.md)，自托管，账号密码登录） |
-| 手机推送通知   | 官方推送服务                       | 中继 WebSocket 实时推送 + 可选的自配 FCM / Webhook                         |
-| 产品数据统计   | 默认开启                           | 默认关闭（没有 T4 后端）                                                   |
-| 自动更新       | 从 npm / GitHub Release 自动更新   | 已禁用（`t4 update` 会拒绝执行，避免被上游 T3 Code 覆盖），更新请安装新版  |
-| 安装方式       | 官网下载、包管理器、应用商店       | GitHub Actions 编译安装包，或本地源码编译                                  |
+| 项目           | T3 Code（上游）                    | T4 Code（本分支）                                                                                                                            |
+| -------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 命令行         | `t3`                               | `t4`                                                                                                                                         |
+| 数据目录       | `~/.t3`                            | `~/.t4`                                                                                                                                      |
+| 默认端口       | `3773`                             | `3874`                                                                                                                                       |
+| URL Scheme     | `t3code://`                        | `t4code://`（另有 `t4code-dev://`、`t4code-preview://`）                                                                                     |
+| 应用 ID / 包名 | `com.t3tools.t3code`               | `com.example.t4code`（桌面端、iOS、Android 均独立）                                                                                          |
+| 远程中继       | T3 Connect（官方托管，需 T3 账号） | T4 Connect（[`apps/relay`](./apps/relay/README.md)，自托管，账号密码登录）                                                                   |
+| 手机推送通知   | 官方推送服务                       | 中继 WebSocket 实时推送 + 可选的自配 FCM / Webhook                                                                                           |
+| 产品数据统计   | 默认开启                           | 默认关闭（没有 T4 后端）                                                                                                                     |
+| 自动更新       | 从 npm / GitHub Release 自动更新   | 桌面端（Windows / Linux）与 Android 从本仓库 GitHub Releases 检测并下载更新；CLI `t4 update` 与服务端自更新仍禁用（避免被上游 T3 Code 覆盖） |
+| 安装方式       | 官网下载、包管理器、应用商店       | GitHub Actions 编译安装包，或本地源码编译                                                                                                    |
 
 此外还有一些本分支独有的改进：
 
@@ -55,18 +55,19 @@ T4 Code 的命令名、数据目录、端口、应用 ID、URL Scheme、Electron
 3. 运行完成后，在运行详情页底部的 **Artifacts** 中下载（保留 30 天）。
 4. 勾选 **release** 时，编译成功后会自动把安装包发布到 **Releases**（标签默认 `v<版本号>`，可在 `release_tag` 中自定义；同名 Release 已存在时替换其中的文件）。
 
-| 平台    | 产物                       | 说明                                                               |
-| ------- | -------------------------- | ------------------------------------------------------------------ |
-| Linux   | `.AppImage`、`.deb`（x64） |                                                                    |
-| Windows | `.exe` 安装包（x64）       | 不包含 WSL 运行时                                                  |
-| macOS   | `.dmg`、`.zip`             | 未签名，首次打开需在“系统设置 → 隐私与安全性”中允许                |
-| Android | `.apk`（arm64-v8a）        | 使用 Expo 模板自带的调试密钥签名                                   |
-| iOS     | 未签名 `.ipa`              | 需用自己的 Apple ID 通过 Sideloadly、AltStore 等工具重新签名后安装 |
+| 平台    | 产物                       | 说明                                                                                                         |
+| ------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Linux   | `.AppImage`、`.deb`（x64） | 发布 `latest-linux.yml` 与 `.blockmap`，支持应用内检测并自动更新                                             |
+| Windows | `.exe` 安装包（x64）       | 不包含 WSL 运行时；发布 `latest.yml` 与 `.blockmap`，支持自动更新                                            |
+| macOS   | `.dmg`、`.zip`             | 未签名，首次打开需在“系统设置 → 隐私与安全性”中允许；可检测新版本并跳转手动下载                              |
+| Android | `.apk`（arm64-v8a）        | 发布 `android-latest.json` 与 `SHA256SUMS`，支持应用内检测、SHA-256 校验与安装；未配置签名密钥时使用调试密钥 |
+| iOS     | 未签名 `.ipa`              | 需用自己的 Apple ID 通过 Sideloadly、AltStore 等工具重新签名后安装                                           |
 
 桌面端和 iOS 安装包均未签名。可选配置（仓库的 **Settings → Secrets and variables → Actions**）：
 
 - 变量 `T4_RELAY_URL`：编译进客户端的默认中继地址，例如 `https://relay.example.com`。不设置也可以在应用里手动填写。
 - 密钥 `ANDROID_GOOGLE_SERVICES_JSON`：Firebase 的 `google-services.json` 内容，设置后 Android 支持 FCM 推送。
+- 密钥 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`：固定 Android 发布签名密钥（base64 编码的 `.keystore`/`.jks`），配置后各版本 APK 签名一致，可在手机上直接覆盖升级。
 
 ## 本地编译环境要求
 

@@ -1,9 +1,13 @@
 name: Build T4
 
-# Manually builds unsigned T4 Code installers on GitHub-hosted runners.
+# Manually builds T4 Code installers on GitHub-hosted runners.
 # Optional repository settings:
 #   vars.T4_RELAY_URL                    default self-hosted relay baked into the clients
 #   secrets.ANDROID_GOOGLE_SERVICES_JSON google-services.json content, enables FCM push
+#   secrets.ANDROID_KEYSTORE_BASE64      base64-encoded release keystore for consistent Android upgrades
+#   secrets.ANDROID_KEYSTORE_PASSWORD    keystore password (required with ANDROID_KEYSTORE_BASE64)
+#   secrets.ANDROID_KEY_ALIAS            key alias in the keystore (required with ANDROID_KEYSTORE_BASE64)
+#   secrets.ANDROID_KEY_PASSWORD         key password (defaults to ANDROID_KEYSTORE_PASSWORD)
 on:
   workflow_dispatch:
     inputs:
@@ -50,6 +54,7 @@ concurrency:
 
 env:
   T3CODE_RELAY_URL: ${{ vars.T4_RELAY_URL }}
+  T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
 
 jobs:
   linux:
@@ -92,6 +97,9 @@ jobs:
           path: |
             release/*.AppImage
             release/*.deb
+            release/*.blockmap
+            release/*.yml
+            !release/builder-debug.yml
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
@@ -146,7 +154,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t4code-windows-x64
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/*.yml
+            !release/builder-debug.yml
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
@@ -197,6 +209,9 @@ jobs:
           path: |
             release/*.dmg
             release/*.zip
+            release/*.blockmap
+            release/*.yml
+            !release/builder-debug.yml
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
@@ -238,6 +253,24 @@ jobs:
           if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > "$RUNNER_TEMP/google-services.json"
             echo "T3CODE_ANDROID_GOOGLE_SERVICES_FILE=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure Android release signing and version metadata
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          version="$(jq -r .version apps/desktop/package.json)"
+          echo "T4_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "T3CODE_MOBILE_UPDATE_REPOSITORY=${{ github.repository }}" >> "$GITHUB_ENV"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" ]]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/t4-release.keystore"
+            echo "T4_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/t4-release.keystore" >> "$GITHUB_ENV"
+            echo "T4_ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "T4_ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "T4_ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
           fi
 
       - name: Prebuild
@@ -332,7 +365,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: apps/desktop/package.json
+          sparse-checkout: |
+            apps/desktop/package.json
+            apps/mobile/app.config.ts
           sparse-checkout-cone-mode: false
 
       - name: Download installers
@@ -345,17 +380,71 @@ jobs:
         id: files
         env:
           INPUT_TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
         run: |
           version="$(jq -r .version apps/desktop/package.json)"
           tag="${INPUT_TAG:-v$version}"
           mkdir out
           # A single downloaded artifact is extracted without its own subdirectory.
           shopt -s nullglob globstar
-          for f in artifacts/**/*.AppImage; do cp "$f" "out/T4-Code-$version-x86_64.AppImage"; done
-          for f in artifacts/**/*.deb artifacts/**/*.exe artifacts/**/*.dmg; do cp "$f" out/; done
-          for f in artifacts/**/*.apk; do cp "$f" "out/T4-Code-$version-arm64-v8a.apk"; done
+          # Keep AppImage filename intact so latest-linux.yml matches it for in-place updates.
+          for f in artifacts/**/*.AppImage artifacts/**/*.deb artifacts/**/*.exe artifacts/**/*.dmg artifacts/**/*.zip artifacts/**/*.blockmap; do
+            cp "$f" out/
+          done
+          for f in artifacts/**/*.yml; do
+            [[ "$(basename "$f")" == "builder-debug.yml" ]] && continue
+            cp "$f" out/
+          done
+          apk_name=""
+          for f in artifacts/**/*.apk; do
+            apk_name="T4-Code-$version-arm64-v8a.apk"
+            cp "$f" "out/$apk_name"
+          done
           for f in artifacts/**/*.ipa; do cp "$f" "out/T4-Code-$version-unsigned.ipa"; done
           if [[ -z "$(ls out)" ]]; then echo "No installers were built." >&2; exit 1; fi
+
+          # Write SHA256SUMS for all packaged installers.
+          (
+            cd out
+            shopt -s nullglob
+            installers=(*.AppImage *.deb *.exe *.dmg *.zip *.apk *.ipa)
+            if [[ ${#installers[@]} -gt 0 ]]; then
+              sha256sum "${installers[@]}" > SHA256SUMS
+            fi
+          )
+
+          # Write android-latest.json so Android clients can detect and verify APK updates directly.
+          if [[ -n "$apk_name" ]]; then
+            mobile_version="$(sed -nE 's/^[[:space:]]*version: repoEnv\.T3CODE_MOBILE_VERSION \?\? "([^"]+)".*/\1/p' apps/mobile/app.config.ts | head -n 1)"
+            mobile_version_code="$(sed -nE 's/^[[:space:]]*versionCode:[[:space:]]*([0-9]+).*/\1/p' apps/mobile/app.config.ts | head -n 1)"
+            apk_sha256="$(sha256sum "out/$apk_name" | awk '{print $1}')"
+            apk_size="$(stat -c%s "out/$apk_name")"
+            published_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            jq -n \
+              --arg tag "$tag" \
+              --arg releaseVersion "$version" \
+              --arg version "${mobile_version:-$version}" \
+              --argjson versionCode "${mobile_version_code:-1}" \
+              --arg apkFileName "$apk_name" \
+              --arg apkUrl "https://github.com/$REPO/releases/download/$tag/$apk_name" \
+              --arg releaseUrl "https://github.com/$REPO/releases/tag/$tag" \
+              --arg sha256 "$apk_sha256" \
+              --argjson size "$apk_size" \
+              --arg publishedAt "$published_at" \
+              '{
+                tag: $tag,
+                releaseVersion: $releaseVersion,
+                version: $version,
+                versionCode: $versionCode,
+                apkFileName: $apkFileName,
+                apkUrl: $apkUrl,
+                releaseUrl: $releaseUrl,
+                sha256: $sha256,
+                size: $size,
+                publishedAt: $publishedAt
+              }' > out/android-latest.json
+          fi
+
           ls -lh out
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -370,5 +459,6 @@ jobs:
             gh release upload "$TAG" out/* --clobber
           else
             gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "T4 Code $VERSION" \
-              --notes "非官方 T4 Code 构建（基于 T3 Code），所有安装包均未签名。iOS 包需自行重签名后安装。"
+              --generate-notes \
+              --notes "非官方 T4 Code 构建（基于 T3 Code）。桌面端与 iOS 安装包未签名；iOS 包需自行重签名后安装。"
           fi

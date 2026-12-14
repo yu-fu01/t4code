@@ -1,5 +1,6 @@
 import type { ExpoConfig } from "expo/config";
 
+import desktopPackageJson from "../desktop/package.json" with { type: "json" };
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
@@ -247,8 +248,11 @@ const config: ExpoConfig = {
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
-    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+    // T4 fork: disabled by default so clients never pull upstream T3 Code EAS OTAs.
+    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED === "1",
+    url:
+      repoEnv.T3CODE_MOBILE_UPDATES_URL?.trim() ||
+      "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
   },
@@ -469,6 +473,7 @@ const config: ExpoConfig = {
     ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
+    "./plugins/withAndroidReleaseSigning.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",
@@ -482,6 +487,14 @@ const config: ExpoConfig = {
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    release: {
+      repository:
+        repoEnv.T3CODE_MOBILE_UPDATE_REPOSITORY?.trim() ||
+        repoEnv.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
+        repoEnv.GITHUB_REPOSITORY?.trim() ||
+        "yu-fu01/t4code",
+      releaseVersion: repoEnv.T4_RELEASE_VERSION?.trim() || desktopPackageJson.version,
+    },
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },

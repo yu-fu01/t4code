@@ -15,7 +15,9 @@ import {
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useSelfHostedAuth } from "../cloud/selfHostedAuth";
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { AsyncResult } from "effect/reactivity";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -25,6 +27,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import {
+  androidReleaseUpdateAtom,
+  androidReleaseVersionKey,
+  isAndroidReleaseUpdateSupported,
+} from "../updates/android-release-updates";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -224,6 +232,15 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(): SettingsListSection[] {
   const gt = useGT();
+  const androidUpdate = useAtomValue(androidReleaseUpdateAtom);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const skippedAndroidVersion = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.skippedAndroidUpdateVersion ?? null)
+    : null;
+  const hasUnskippedAndroidUpdate =
+    isAndroidReleaseUpdateSupported() &&
+    androidUpdate.availableRelease !== null &&
+    skippedAndroidVersion !== androidReleaseVersionKey(androidUpdate.availableRelease);
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -291,7 +308,12 @@ function useSettingsIndexSections(): SettingsListSection[] {
       rows: [
         serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
         page("SettingsLabs", "flask", gt`Labs`),
-        page("SettingsAbout", "info.circle", gt`About`),
+        page(
+          "SettingsAbout",
+          "info.circle",
+          gt`About`,
+          hasUnskippedAndroidUpdate ? { value: gt`Update available` } : undefined,
+        ),
         page("SettingsArchive", "archivebox", gt`Archive`),
       ],
     },

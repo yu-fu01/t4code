@@ -1,8 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
+import { AsyncResult } from "effect/reactivity";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -10,7 +12,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { useDeadlinePassed } from "../../lib/clock";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import {
+  androidReleaseDisplayVersion,
+  androidReleaseUpdateAtom,
+  androidReleaseVersionKey,
+  checkAndroidReleaseUpdate,
+  clearSkippedAndroidReleaseVersion,
+  downloadAndInstallAndroidRelease,
+  getLocalAndroidAppInfo,
+  isAndroidReleaseUpdateSupported,
+  openAndroidReleasePage,
+  skipAndroidReleaseVersion,
+} from "../updates/android-release-updates";
 import {
   type AppUpdateCheckState,
   isAppUpdateCheckAvailable,
@@ -34,6 +50,7 @@ export function SettingsAboutRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        {isAndroidReleaseUpdateSupported() ? <AndroidReleaseUpdateSection /> : null}
         <AppSettingsSection />
       </ScrollView>
     </SettingsScreen>
@@ -149,6 +166,113 @@ function AppSettingsSection() {
       ) : (
         versionRow
       )}
+    </SettingsSection>
+  );
+}
+
+function AndroidReleaseUpdateSection() {
+  const gt = useGT();
+  const state = useAtomValue(androidReleaseUpdateAtom);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const local = getLocalAndroidAppInfo();
+  const available = state.availableRelease;
+  const skippedVersion = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.skippedAndroidUpdateVersion ?? null)
+    : null;
+  const isSkipped = available !== null && skippedVersion === androidReleaseVersionKey(available);
+
+  const checking = state.status === "checking";
+  const installingFlow =
+    state.status === "downloading" || state.status === "verifying" || state.status === "installing";
+  const busy = checking || installingFlow;
+
+  const currentSummary = local.releaseVersion
+    ? gt`Version ${{ version: local.version }} · ${{ release: local.releaseVersion }}`
+    : gt`Version ${{ version: local.version }}`;
+
+  const statusText =
+    state.status === "checking"
+      ? gt`Checking for updates…`
+      : state.status === "downloading"
+        ? typeof state.downloadPercent === "number"
+          ? gt`Downloading update (${{ percent: state.downloadPercent }}%)…`
+          : gt`Downloading update…`
+        : state.status === "verifying"
+          ? gt`Verifying SHA-256 checksum…`
+          : state.status === "installing"
+            ? gt`Opening Android installer…`
+            : available !== null
+              ? isSkipped
+                ? gt`Version ${{ version: androidReleaseDisplayVersion(available) }} is available (skipped).`
+                : gt`Version ${{ version: androidReleaseDisplayVersion(available) }} is available.`
+              : state.status === "up-to-date"
+                ? gt`You're up to date.`
+                : gt`Check GitHub Releases for a newer Android APK.`;
+
+  const notesPreview = available?.notes
+    ? available.notes.replace(/\r\n/g, "\n").trim().slice(0, 400)
+    : null;
+
+  return (
+    <SettingsSection title={gt`App updates`}>
+      <View className="gap-1.5 p-4">
+        <Text className="text-base text-foreground">{currentSummary}</Text>
+        <Text className="text-sm text-foreground-muted">{statusText}</Text>
+        {notesPreview ? (
+          <Text className="mt-1 text-xs leading-5 text-foreground-muted/85">{notesPreview}</Text>
+        ) : null}
+        {state.error ? (
+          <Text selectable accessibilityRole="alert" className="text-sm text-danger-foreground">
+            {state.error}
+          </Text>
+        ) : null}
+      </View>
+      <SettingsActionRow
+        icon="arrow.clockwise"
+        label={gt`Check for updates`}
+        disabled={busy}
+        loading={checking}
+        onPress={() => {
+          void checkAndroidReleaseUpdate({ silent: false });
+        }}
+      />
+      {available ? (
+        <>
+          <SettingsActionRow
+            icon="arrow.down.circle"
+            label={
+              state.status === "error"
+                ? gt`Retry download`
+                : gt`Download & install ${{ version: available.releaseVersion }}`
+            }
+            disabled={busy}
+            loading={installingFlow}
+            onPress={() => {
+              void downloadAndInstallAndroidRelease(available);
+            }}
+          />
+          <SettingsActionRow
+            icon={isSkipped ? "arrow.uturn.forward" : "xmark.circle"}
+            label={isSkipped ? gt`Unskip this version` : gt`Skip this version`}
+            disabled={busy}
+            onPress={() => {
+              if (isSkipped) {
+                void clearSkippedAndroidReleaseVersion();
+              } else {
+                void skipAndroidReleaseVersion(androidReleaseVersionKey(available));
+              }
+            }}
+          />
+          <SettingsActionRow
+            icon="arrow.up.right"
+            label={gt`View release on GitHub`}
+            disabled={busy}
+            onPress={() => {
+              void openAndroidReleasePage(available.releaseUrl);
+            }}
+          />
+        </>
+      ) : null}
     </SettingsSection>
   );
 }
