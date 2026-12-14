@@ -8,6 +8,7 @@ const relayed = (path: string) =>
   HttpServerRequest.fromWeb(
     new Request(`http://127.0.0.1:3773${path}`, {
       headers: {
+        host: "127.0.0.1:3773",
         "x-forwarded-proto": "https",
         "x-forwarded-host": "relay.example.com",
         "x-forwarded-prefix": "/e/env-1",

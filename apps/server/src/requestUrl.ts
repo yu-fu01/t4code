@@ -27,6 +27,8 @@ export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option
   }
   const forwardedHost = firstHeader(request.headers["x-forwarded-host"]);
   if (forwardedHost) {
+    // Setting `host` without a port keeps the old one, which would leak the local listener port.
+    url.port = "";
     url.host = forwardedHost;
   }
   return Option.some(url);

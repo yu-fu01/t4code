@@ -129,6 +129,15 @@ function resolveIncomingRequestBaseUrl(
   return normalizeSelfHostedRelayUrl(`${proto}://${host}`) ?? `${proto}://${host}`;
 }
 
+/**
+ * Older hosts set `url.host` from X-Forwarded-Host, which keeps their local listener port when
+ * the value has none; an explicit default port makes them rebuild the client's DPoP `htu`.
+ */
+function forwardedHostWithPort(url: URL): string {
+  if (url.port) return url.host;
+  return `${url.host}:${url.protocol === "https:" ? 443 : 80}`;
+}
+
 function resolveRequestBaseUrl(req: NodeHttp.IncomingMessage, config: RelayServerConfig): string {
   if (config.publicUrl) {
     return config.publicUrl;
@@ -753,7 +762,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
         config.corsOrigin,
         {
           proto: parsedBase.protocol.replace(/:$/u, ""),
-          host: parsedBase.host,
+          host: forwardedHostWithPort(parsedBase),
           prefix: forwardedPrefix,
         },
       );
@@ -2701,7 +2710,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
           ws,
           {
             proto: parsedBase.protocol.replace(/:$/u, ""),
-            host: parsedBase.host,
+            host: forwardedHostWithPort(parsedBase),
             prefix: forwardedPrefix,
           },
         );
