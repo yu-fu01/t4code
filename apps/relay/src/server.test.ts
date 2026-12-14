@@ -822,7 +822,10 @@ describe("t4-relay self-hosted server", () => {
       userId: login.user.id,
       deviceId,
       fcmEnabled: false,
+      heartbeat: true,
     });
+    mobileWs.send(JSON.stringify({ type: "ping" }));
+    expect(await nextMessage()).toEqual({ type: "pong" });
 
     // 3. Link a host environment
     const challengeRes = await fetch(`${baseUrl}/v1/client/environment-link-challenges`, {

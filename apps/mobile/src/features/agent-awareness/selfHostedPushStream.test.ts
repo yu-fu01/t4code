@@ -111,6 +111,47 @@ describe("SelfHostedPushStream", () => {
     expect(onConnectedChange).toHaveBeenLastCalledWith(false);
   });
 
+  it("reconnects when a socket that looks open stops answering heartbeats", async () => {
+    vi.useFakeTimers();
+    const onConnectedChange = vi.fn();
+    const stream = new SelfHostedPushStream();
+    stream.start({
+      relayUrl: "https://relay.example.test",
+      deviceId: "dev-1",
+      getToken: async () => "jwt",
+      onConnectedChange,
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+    });
+    const dead = FakeWebSocket.instances[0]!;
+    dead.emitOpen();
+    dead.emitMessage({ type: "ready", heartbeat: true });
+    expect(stream.isConnected()).toBe(true);
+
+    // Coming back to the foreground probes the socket instead of trusting `connected`.
+    stream.reconnectNow();
+    expect(dead.sent.at(-1)).toBe(JSON.stringify({ type: "ping" }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(stream.isConnected()).toBe(false);
+    expect(onConnectedChange).toHaveBeenLastCalledWith(false);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const fresh = FakeWebSocket.instances[1]!;
+    fresh.emitOpen();
+    fresh.emitMessage({ type: "ready", heartbeat: true });
+    expect(stream.isConnected()).toBe(true);
+
+    // A relay that keeps answering pings keeps the socket.
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(25_000);
+      fresh.emitMessage({ type: "pong" });
+    }
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(stream.isConnected()).toBe(true);
+
+    stream.stop();
+  });
+
   it("falls back to local expo-notifications and deduplicates repeated alerts on iOS", async () => {
     (Platform as { OS: string }).OS = "ios";
     const stream = new SelfHostedPushStream();

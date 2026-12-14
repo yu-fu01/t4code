@@ -14,6 +14,7 @@ interface SelfHostedPushEventMessage {
   readonly type?: unknown;
   readonly data?: unknown;
   readonly alert?: unknown;
+  readonly heartbeat?: unknown;
 }
 
 export interface SelfHostedPushStreamConfig {
@@ -27,6 +28,12 @@ export interface SelfHostedPushStreamConfig {
 const INITIAL_RECONNECT_MS = 2_000;
 const MAX_RECONNECT_MS = 30_000;
 const MAX_SEEN_ALERTS = 64;
+// Android keeps a socket "open" after NAT/network drops without ever firing onclose, so the
+// stream proves liveness with app-level pings (WebSocket ping frames are invisible to JS).
+const CONNECT_TIMEOUT_MS = 15_000;
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const HEARTBEAT_TIMEOUT_MS = 60_000;
+const FOREGROUND_PROBE_TIMEOUT_MS = 5_000;
 
 function toMobileEventsWsUrl(relayUrl: string, deviceId: string): string | null {
   try {
@@ -75,6 +82,9 @@ export class SelfHostedPushStream {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectDelayMs = INITIAL_RECONNECT_MS;
   private connected = false;
+  private heartbeatSupported = false;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private livenessTimer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
   private readonly seenAlertIds: Array<string> = [];
   private readonly readyWaiters = new Set<() => void>();
@@ -103,7 +113,15 @@ export class SelfHostedPushStream {
   }
 
   reconnectNow(): void {
-    if (!this.config || this.connected) return;
+    if (!this.config) return;
+    if (this.connected) {
+      // The socket may be silently dead after the app was backgrounded; make the relay answer now.
+      const ws = this.socket;
+      if (ws && this.heartbeatSupported && this.sendPing(ws)) {
+        this.armLiveness(ws, this.generation, FOREGROUND_PROBE_TIMEOUT_MS);
+      }
+      return;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -135,6 +153,7 @@ export class SelfHostedPushStream {
 
   stop(): void {
     this.generation++;
+    this.clearSocketTimers();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -169,6 +188,52 @@ export class SelfHostedPushStream {
     }
   }
 
+  private clearSocketTimers(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.livenessTimer) {
+      clearTimeout(this.livenessTimer);
+      this.livenessTimer = null;
+    }
+  }
+
+  private armLiveness(ws: WebSocket, expectedGeneration: number, timeoutMs: number): void {
+    if (this.livenessTimer) clearTimeout(this.livenessTimer);
+    this.livenessTimer = setTimeout(() => {
+      this.livenessTimer = null;
+      this.dropSocket(ws, expectedGeneration);
+    }, timeoutMs);
+  }
+
+  private sendPing(ws: WebSocket): boolean {
+    try {
+      ws.send(JSON.stringify({ type: "ping" }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Abandons a socket that stopped answering; its own onclose may never fire. */
+  private dropSocket(ws: WebSocket, expectedGeneration: number): void {
+    if (expectedGeneration !== this.generation || this.socket !== ws) return;
+    this.clearSocketTimers();
+    this.socket = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    try {
+      ws.close(4000, "Heartbeat timeout");
+    } catch {
+      // Ignore close errors on a dead socket.
+    }
+    this.setConnected(false);
+    this.scheduleReconnect(expectedGeneration);
+  }
+
   private scheduleReconnect(expectedGeneration: number): void {
     if (expectedGeneration !== this.generation || !this.config) return;
     if (this.reconnectTimer) return;
@@ -196,6 +261,8 @@ export class SelfHostedPushStream {
       return;
     }
     this.socket = ws;
+    this.heartbeatSupported = false;
+    this.armLiveness(ws, expectedGeneration, CONNECT_TIMEOUT_MS);
 
     ws.onopen = () => {
       if (expectedGeneration !== this.generation || this.socket !== ws) return;
@@ -222,7 +289,14 @@ export class SelfHostedPushStream {
 
     ws.onmessage = (event) => {
       if (expectedGeneration !== this.generation || this.socket !== ws) return;
-      this.handleMessage(typeof event.data === "string" ? event.data : String(event.data));
+      if (this.connected && this.heartbeatSupported) {
+        this.armLiveness(ws, expectedGeneration, HEARTBEAT_TIMEOUT_MS);
+      }
+      this.handleMessage(
+        ws,
+        expectedGeneration,
+        typeof event.data === "string" ? event.data : String(event.data),
+      );
     };
 
     ws.onerror = () => {
@@ -230,16 +304,16 @@ export class SelfHostedPushStream {
     };
 
     ws.onclose = () => {
-      if (this.socket === ws) {
-        this.socket = null;
-      }
+      if (this.socket !== ws) return;
+      this.socket = null;
+      this.clearSocketTimers();
       if (expectedGeneration !== this.generation) return;
       this.setConnected(false);
       this.scheduleReconnect(expectedGeneration);
     };
   }
 
-  private handleMessage(raw: string): void {
+  private handleMessage(ws: WebSocket, expectedGeneration: number, raw: string): void {
     let parsed: SelfHostedPushEventMessage;
     try {
       parsed = JSON.parse(raw) as SelfHostedPushEventMessage;
@@ -248,6 +322,17 @@ export class SelfHostedPushStream {
     }
     if (parsed.type === "ready") {
       this.reconnectDelayMs = INITIAL_RECONNECT_MS;
+      // Older relays never answer pings, so only enforce liveness when the relay opts in.
+      this.heartbeatSupported = parsed.heartbeat === true;
+      if (this.heartbeatSupported) {
+        this.armLiveness(ws, expectedGeneration, HEARTBEAT_TIMEOUT_MS);
+        this.heartbeatTimer = setInterval(() => {
+          this.sendPing(ws);
+        }, HEARTBEAT_INTERVAL_MS);
+      } else if (this.livenessTimer) {
+        clearTimeout(this.livenessTimer);
+        this.livenessTimer = null;
+      }
       this.setConnected(true);
       return;
     }

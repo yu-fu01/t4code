@@ -2599,6 +2599,7 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
                 userId: user.id,
                 deviceId,
                 fcmEnabled: fcmSender.enabled,
+                heartbeat: true,
               }),
             );
           } catch {
@@ -2640,7 +2641,17 @@ export function createRelayServer(config: RelayServerConfig): RunningRelayServer
         authTimer.unref?.();
 
         ws.on("message", (raw) => {
-          if (authenticated) return;
+          if (authenticated) {
+            // Clients can't see WebSocket ping frames, so they probe liveness with app-level pings.
+            if (String(raw) === '{"type":"ping"}') {
+              try {
+                ws.send('{"type":"pong"}');
+              } catch {
+                // The close handler cleans up.
+              }
+            }
+            return;
+          }
           try {
             const parsed = JSON.parse(String(raw)) as {
               type?: unknown;
