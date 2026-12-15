@@ -18,19 +18,20 @@ See [Install T4 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 ## Background service and updates
 
-| Command                       | Description                                                                                                                                         |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t4 service`                  | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `t4 update [version]`         | Update `t4` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                    |
-| `t4 install` / `t4 uninstall` | Install or remove the `t4` launcher and background service (keeps `~/.t4/userdata`).                                                                |
+| Command               | Description                                                                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t4 service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
+| `t4 update [version]` | Update `t4` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                    |
+| `t4 install`          | Install this version as the `t4` command. To install the background service, run `t4 service install`.                                              |
+| `t4 uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.t4/userdata` and `service.env`).                                        |
 
 ## Threads, projects, and workflows
 
-| Command       | Description                                                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t4 thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `t4 project`  | Manage projects on the host (e.g. `t4 project add <path> --track <folder>`).                                                                                                                                  |
-| `t4 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                        |
+| Command       | Description                                                                                                                                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `t4 thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
+| `t4 project`  | Manage projects on the host (e.g. `t4 project add <path> --track <folder>`).                                                                                                                                               |
+| `t4 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                     |
 
 ## Environments, auth, themes, and policy
 
@@ -45,7 +46,7 @@ See [Install T4 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 | Command            | Description                                                                                                |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `t4 doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`).                                       |
+| `t4 doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
 | `t4 browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
 | `t4 trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
 | `t4 triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |

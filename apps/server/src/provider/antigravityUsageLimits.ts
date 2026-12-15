@@ -60,6 +60,9 @@ const UsageOutput = Schema.Struct({
   }),
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
+const decodeTokenEmail = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
+);
 
 const AcpAuthState = Schema.Struct({
   methodId: Schema.String,
@@ -160,6 +163,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     const hasProfileToken = yield* fs.exists(tokenPath);
     if (!hasProfileToken) {
       yield* fs.remove(usageTokenPath, { force: true });
+      // Personal sign-ins only: for Gemini Enterprise, agy reports buckets that ignore the shared quota pool.
       // `agy acp` inherits the host HOME and can authenticate via the OS keyring's unified token
       // without writing a per-profile token file; `acp-auth-state.json` records that sign-in.
       const authStateText = yield* fs
@@ -168,7 +172,9 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       const authState =
         authStateText === undefined ? Option.none() : decodeAcpAuthState(authStateText);
       const hasProfileKeyringAuth =
-        Option.isSome(authState) && authState.value.methodId === input.authMethod;
+        input.authMethod === "oauth-personal" &&
+        Option.isSome(authState) &&
+        authState.value.methodId === input.authMethod;
       if (!hasProfileKeyringAuth) {
         return makeUnavailableUsageLimits({
           checkedAt,
@@ -260,6 +266,17 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         ),
       ),
     ),
+    // Only the address is decoded, so the same account merges across machines and instances.
+    accountEmail:
+      input.authMethod === "oauth-personal" || input.authMethod === "oauth-business"
+        ? fs.readFileString(tokenPath).pipe(
+            Effect.map(
+              (text) =>
+                Option.getOrUndefined(decodeTokenEmail(text))?.id_token_email?.trim() || undefined,
+            ),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : Effect.undefined,
     // Sign-out removes the copied credential with the instance's own.
     clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
   };
