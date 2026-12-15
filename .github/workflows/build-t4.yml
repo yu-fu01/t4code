@@ -40,6 +40,10 @@ on:
         description: Publish the built installers to a GitHub Release
         type: boolean
         default: false
+      prerelease:
+        description: Mark the GitHub Release as a pre-release (not Latest)
+        type: boolean
+        default: false
       release_tag:
         description: Release tag (empty = v<desktop version>); an existing release gets its files replaced
         type: string
@@ -454,11 +458,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.files.outputs.tag }}
           VERSION: ${{ steps.files.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
+          title="T4 Code ${TAG#v}"
+          extra_flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            extra_flags+=(--prerelease)
+          fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
+            if [[ "$PRERELEASE" == "true" ]]; then
+              gh release edit "$TAG" --prerelease
+            fi
           else
-            gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "T4 Code $VERSION" \
+            gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "$title" \
+              "${extra_flags[@]}" \
               --generate-notes \
               --notes "非官方 T4 Code 构建（基于 T3 Code）。桌面端与 iOS 安装包未签名；iOS 包需自行重签名后安装。"
           fi
