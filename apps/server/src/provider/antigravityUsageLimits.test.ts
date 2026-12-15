@@ -58,6 +58,8 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
   readonly version?: string | null;
   readonly signedIn?: boolean;
+  readonly authStateMethodId?: string;
+  readonly environment?: NodeJS.ProcessEnv;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -70,13 +72,22 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       "instance-token",
     );
   }
+  if (input.authStateMethodId !== undefined) {
+    yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp", "cache"), {
+      recursive: true,
+    });
+    yield* fs.writeFileString(
+      path.join(profileDirectory, "antigravity-acp", "cache", "acp-auth-state.json"),
+      JSON.stringify({ methodId: input.authStateMethodId }),
+    );
+  }
   const executablePath = path.join(root, "agy");
   yield* fs.writeFileString(executablePath, `#!/bin/sh\n${input.script}\n`);
   yield* fs.chmod(executablePath, 0o755);
   const usage = yield* makeAntigravityUsageProbe({
     profileDirectory,
     authMethod: "oauth-personal",
-    environment: { PATH: "/usr/bin:/bin" },
+    environment: { PATH: "/usr/bin:/bin", ...input.environment },
     executable: Effect.succeed({
       executablePath,
       version: input.version === undefined ? "1.5.22" : input.version,
@@ -95,6 +106,7 @@ describe("Antigravity usage limits", () => {
           script: [
             `[ "$1 $2" = "usage --json" ] || exit 9`,
             `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = instance-token ] || exit 8`,
+            `[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 7`,
             `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           ].join("\n"),
         });
@@ -125,6 +137,61 @@ describe("Antigravity usage limits", () => {
           },
         ]);
       }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "reads `agy usage --json` via host keyring when authenticated without a token file",
+      () =>
+        Effect.gen(function* () {
+          if (yield* HostProcess.isWindows) return;
+          const limits = yield* probeWith({
+            signedIn: false,
+            authStateMethodId: "oauth-personal",
+            environment: { HOME: "/host-home" },
+            script: [
+              `[ "$1 $2" = "usage --json" ] || exit 9`,
+              `[ "$HOME" = "/host-home" ] || exit 8`,
+              `[ -z "\${SSH_CONNECTION:-}" ] || exit 7`,
+              `[ -z "\${AGY_ACP_FORCE_FILE_STORAGE:-}" ] || exit 6`,
+              `[ -z "\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-}" ] || exit 5`,
+              `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
+            ].join("\n"),
+          });
+          expect(limits.unavailable).toBeUndefined();
+          expect(limits.windows.map((window) => window.id)).toEqual([
+            "gemini-5h",
+            "gemini-weekly",
+            "3p-5h",
+          ]);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "does not spawn `agy usage` when neither a token file nor matching auth state exists",
+      () =>
+        Effect.gen(function* () {
+          if (yield* HostProcess.isWindows) return;
+          const withoutAuth = yield* probeWith({
+            signedIn: false,
+            script: "exit 9",
+          });
+          expect(withoutAuth.windows).toEqual([]);
+          expect(withoutAuth.unavailable).toMatchObject({
+            reason: "unsupported",
+            message: expect.stringContaining("Sign in"),
+          });
+
+          const mismatchedAuth = yield* probeWith({
+            signedIn: false,
+            authStateMethodId: "gemini-api-key",
+            script: "exit 9",
+          });
+          expect(mismatchedAuth.windows).toEqual([]);
+          expect(mismatchedAuth.unavailable).toMatchObject({
+            reason: "unsupported",
+            message: expect.stringContaining("Sign in"),
+          });
+        }).pipe(Effect.scoped),
     );
 
     it.effect("groups Gemini 5-hour and weekly ahead of Claude and GPT windows", () =>

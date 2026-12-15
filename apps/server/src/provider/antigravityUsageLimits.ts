@@ -61,6 +61,11 @@ const UsageOutput = Schema.Struct({
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
 
+const AcpAuthState = Schema.Struct({
+  methodId: Schema.String,
+});
+const decodeAcpAuthState = Schema.decodeUnknownOption(Schema.fromJsonString(AcpAuthState));
+
 const WINDOWS: Record<
   string,
   { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
@@ -132,6 +137,12 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     input.environment,
   );
   const tokenPath = path.join(input.profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+  const authStatePath = path.join(
+    input.profileDirectory,
+    "antigravity-acp",
+    "cache",
+    "acp-auth-state.json",
+  );
   const usageHome = path.join(input.profileDirectory, "usage-home");
   const usageTokenPath = path.join(
     usageHome,
@@ -146,13 +157,25 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
-    if (!(yield* fs.exists(tokenPath))) {
+    const hasProfileToken = yield* fs.exists(tokenPath);
+    if (!hasProfileToken) {
       yield* fs.remove(usageTokenPath, { force: true });
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "unsupported",
-        message: SIGN_IN_MESSAGE,
-      });
+      // `agy acp` inherits the host HOME and can authenticate via the OS keyring's unified token
+      // without writing a per-profile token file; `acp-auth-state.json` records that sign-in.
+      const authStateText = yield* fs
+        .readFileString(authStatePath)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const authState =
+        authStateText === undefined ? Option.none() : decodeAcpAuthState(authStateText);
+      const hasProfileKeyringAuth =
+        Option.isSome(authState) && authState.value.methodId === input.authMethod;
+      if (!hasProfileKeyringAuth) {
+        return makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "unsupported",
+          message: SIGN_IN_MESSAGE,
+        });
+      }
     }
     const executable = yield* input.executable;
     if (
@@ -165,11 +188,19 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         message: UPDATE_MESSAGE,
       });
     }
-    // Copy each time so the read follows the instance's current sign-in, not an older account.
-    yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
-    yield* fs.copyFile(tokenPath, usageTokenPath);
-    yield* fs.chmod(usageTokenPath, 0o600);
-    const env = antigravityUsageEnvironment(input.environment, usageHome, caBundlePath);
+    if (hasProfileToken) {
+      // Copy each time so the read follows the instance's current sign-in, not an older account.
+      yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
+      yield* fs.copyFile(tokenPath, usageTokenPath);
+      yield* fs.chmod(usageTokenPath, 0o600);
+    } else {
+      yield* fs.makeDirectory(usageHome, { recursive: true, mode: 0o700 });
+    }
+    const env = antigravityUsageEnvironment(
+      input.environment,
+      hasProfileToken ? usageHome : undefined,
+      caBundlePath,
+    );
     const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
       env,
     });
