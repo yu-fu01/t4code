@@ -466,6 +466,12 @@ jobs:
             extra_flags+=(--prerelease)
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then
+            if [[ -f out/SHA256SUMS ]] && gh release download "$TAG" -p SHA256SUMS -O existing-SHA256SUMS 2>/dev/null; then
+              awk 'NR==FNR { seen[$2]=1; next } !($2 in seen)' out/SHA256SUMS existing-SHA256SUMS > merged-SHA256SUMS
+              cat out/SHA256SUMS >> merged-SHA256SUMS
+              sort -k2 merged-SHA256SUMS > out/SHA256SUMS
+              rm -f existing-SHA256SUMS merged-SHA256SUMS
+            fi
             gh release upload "$TAG" out/* --clobber
             if [[ "$PRERELEASE" == "true" ]]; then
               gh release edit "$TAG" --prerelease
