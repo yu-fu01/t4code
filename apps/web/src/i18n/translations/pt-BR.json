@@ -486,6 +486,16 @@
     " no host do servidor ou salve um token aqui."
   ],
   "98ab3de98919a4ea": ["Não foi possível verificar o ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " anexo"],
+        "other": [["count"], " anexos"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10406,6 +10416,10 @@
   "23fefe40b683dceb": "Dados de acessibilidade",
   "6bf2a0fd092728b2": "Elementos de acessibilidade estruturados foram incluídos, mas não têm nomes nem valores legíveis.",
   "2b3277dfb1df94a4": "O app ou o backend de captura não forneceu dados de acessibilidade verificados.",
+  "561bc45095355cf1": "Ir para a mensagem",
+  "8d225e2010b85667": "Recolher mensagem",
+  "364701b449086907": "Expandir mensagem",
+  "b4d65967585aebbc": ["Ir para a mensagem: ", ["text"]],
   "89052811c1c99cf6": "ocioso",
   "912e2ec7f0916961": "pendente",
   "ee09132fd00f7052": "em execução",
@@ -10940,7 +10954,6 @@
   "11fc20f20336b19a": "Responder a esta resposta",
   "f6958f38dc87c712": "Criar fork a partir desta resposta",
   "72f8e14b1246d224": "Responder a esta resposta",
-  "b4d65967585aebbc": ["Ir para a mensagem: ", ["text"]],
   "2e428efbedf8ca48": "Turno anterior",
   "97997b64983b4f64": "Próximo turno",
   "570979af44ad1b2d": "Mensagem do usuário",
@@ -21485,16 +21498,6 @@
   "2fbd421139ce3c29": "Voltar",
   "c4828c33d09ed09c": "Avançar",
   "2f9ab1ff39fa62d4": "Início do T4 Code",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " anexo"],
-        "other": [["count"], " anexos"]
-      }
-    ]
-  ],
   "edb38fdc9f7c97fa": "Rascunho não enviado",
   "90a349d827d1dcf5": "Descartar rascunho",
   "849be05c37ee95a4": "Soltar pastas exige o app desktop",

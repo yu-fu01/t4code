@@ -5098,6 +5098,16 @@
     " på servervärden eller spara en token här."
   ],
   "98ab3de98919a4ea": ["Kunde inte verifiera ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bilaga"],
+        "other": [["count"], " bilagor"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10671,16 +10681,6 @@
     " på webben eller skrivbordet, eller välj en annan modell."
   ],
   "76dd7a460d949bda": "Servern returnerade ingen PDF. Kontrollera anslutningen och försök igen.",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " bilaga"],
-        "other": [["count"], " bilagor"]
-      }
-    ]
-  ],
   "5c096da59920f00f": "Punkt",
   "f92b4a0c6d770bb0": "Nästlad punkt",
   "28ea3e1a9f9cf7ad": ["Listobjekt ", ["n"]],
@@ -12939,6 +12939,10 @@
   ],
   "3c7d6219554ab7dc": "För många bilagor.",
   "7a107d22578ec4fd": ["Referens för ", ["label"], " i ", ["source"]],
+  "561bc45095355cf1": "Hoppa till meddelande",
+  "8d225e2010b85667": "Fäll ihop meddelande",
+  "364701b449086907": "Expandera meddelande",
+  "b4d65967585aebbc": ["Hoppa till meddelande: ", ["text"]],
   "6de8e51516a62beb": ["Stoppar arbetsflödet ", ["label"]],
   "008cfd4cecc13fd4": ["Stoppa arbetsflödet ", ["label"]],
   "c601a451642efad7": ["Stoppar agenten ", ["label"]],

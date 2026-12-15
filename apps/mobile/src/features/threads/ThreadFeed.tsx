@@ -1,3 +1,9 @@
+import {
+  isEligibleStickyUserMessage,
+  resolveStickyUserMessage,
+  type StickyUserMessageAnchor,
+} from "@t3tools/client-runtime/sticky-user-message";
+import { StickyUserMessageBar } from "./StickyUserMessageBar";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -4181,6 +4187,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  const stickyUserAnchors: StickyUserMessageAnchor[] = [];
+  for (let index = 0; index < groupedFeed.length; index += 1) {
+    const row = groupedFeed[index];
+    if (row?.type === "message" && isEligibleStickyUserMessage(row.message)) {
+      stickyUserAnchors.push({ id: row.id, rowIndex: index });
+    }
+  }
+  const [stickyUserRowId, setStickyUserRowId] = useState<string | null>(null);
   // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
   const [resumeScroll] = useState(() =>
     resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition),
@@ -4358,12 +4372,41 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
     });
   });
+  const updateStickyUserMessage = (rawScrollY?: number) => {
+    const listState = listRef.current?.getState();
+    if (
+      settling ||
+      loadedListKey !== feedThreadKey ||
+      !listState ||
+      listState.dataKey !== feedThreadKey
+    ) {
+      return;
+    }
+    const scroll =
+      (rawScrollY ?? listState.scroll) + anchorTopInset - headerSizeRef.current - FEED_PADDING_TOP;
+    const nextAnchor = resolveStickyUserMessage({
+      anchors: stickyUserAnchors,
+      scroll,
+      positionAtIndex: listState.positionAtIndex,
+      sizeAtIndex: listState.sizeAtIndex,
+    });
+    const nextId = nextAnchor?.id ?? null;
+    setStickyUserRowId((current) => (current === nextId ? current : nextId));
+  };
+  const updateStickyUserMessageEvent = useEffectEvent(() => updateStickyUserMessage());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the sticky prompt once the initial list layout settles without a scroll event
+  useLayoutEffect(() => {
+    if (!settling && loadedListKey === feedThreadKey) {
+      updateStickyUserMessageEvent();
+    }
+  }, [feedThreadKey, loadedListKey, settling]);
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { nativeEvent } = event;
     reportHeaderMaterialVisibility(
       nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
     );
     handleMetricsChange();
+    updateStickyUserMessage(nativeEvent.contentOffset.y);
     readAloudFeedScrolled();
     const dragOrigin = keyboardDismissDragOriginRef.current;
     if (
@@ -4383,6 +4426,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   const handleTotalSizeChange = () => {
     handleMetricsChange();
+    updateStickyUserMessage();
     scheduleHistoryAutoLoadSettle();
   };
   const handleHeaderSizeChange = (size: number) => {
@@ -4390,6 +4434,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       headerSizeRef.current = size;
     }
     handleMetricsChange();
+    updateStickyUserMessage();
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state and size updates to report metrics and settle history auto-loads
   useLayoutEffect(() => {
@@ -4588,6 +4633,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
 
   const handleItemSizeChanged = (info: { readonly itemKey: string; readonly size: number }) => {
+    updateStickyUserMessage();
     if (disclosureMotionRef.current && !disclosureMotionRef.current.playing) {
       settleDisclosureAfterLayout();
     }
@@ -4963,6 +5009,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     );
   }
 
+  const stickyUserAnchor =
+    !settling && loadedListKey === feedThreadKey && stickyUserRowId !== null
+      ? stickyUserAnchors.find((anchor) => anchor.id === stickyUserRowId)
+      : undefined;
+  const stickyUserRow =
+    stickyUserAnchor !== undefined ? groupedFeed[stickyUserAnchor.rowIndex] : undefined;
+  const stickyUserMessage = stickyUserRow?.type === "message" ? stickyUserRow.message : null;
+
   return (
     <PresentationSource identifier={fileShareSourceIdentifier} style={{ flex: 1 }}>
       <View ref={viewportRef} className="flex-1" onLayout={handleViewportLayout}>
@@ -5159,6 +5213,30 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           onRequestClose={closeFilePreview}
           onAttachFile={props.onAttachPreviewFile}
         />
+        {stickyUserAnchor !== undefined && stickyUserMessage !== null ? (
+          <View
+            pointerEvents="box-none"
+            className="absolute z-20"
+            style={{
+              top: anchorTopInset + 8,
+              left: contentLeftInset + contentHorizontalPadding,
+              right: contentRightInset + contentHorizontalPadding,
+            }}
+          >
+            <StickyUserMessageBar
+              messageKey={stickyUserAnchor.id}
+              message={stickyUserMessage}
+              onJump={() => {
+                void listRef.current?.scrollToIndex({
+                  index: stickyUserAnchor.rowIndex,
+                  viewPosition: 0,
+                  viewOffset: anchorTopInset + 12,
+                  animated: !reduceMotion,
+                });
+              }}
+            />
+          </View>
+        ) : null}
         {Platform.OS === "ios" && savedToPhotos ? (
           <View
             pointerEvents="none"

@@ -124,6 +124,10 @@
       "types": "./src/userMessage.ts",
       "default": "./src/userMessage.ts"
     },
+    "./sticky-user-message": {
+      "types": "./src/stickyUserMessage.ts",
+      "default": "./src/stickyUserMessage.ts"
+    },
     "./prompt-links": {
       "types": "./src/promptLinks.ts",
       "default": "./src/promptLinks.ts"

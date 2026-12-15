@@ -491,6 +491,16 @@
     " auf dem Server-Host an oder speichere hier ein Token."
   ],
   "98ab3de98919a4ea": [["provider"], " konnte nicht überprüft werden. ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Anhang"],
+        "other": [["count"], " Anhänge"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10477,6 +10487,10 @@
   "23fefe40b683dceb": "Barrierefreiheitsdaten",
   "6bf2a0fd092728b2": "Strukturierte Barrierefreiheitselemente wurden einbezogen, haben aber keine lesbaren Namen oder Werte.",
   "2b3277dfb1df94a4": "Die App oder das Aufnahme-Backend hat keine verifizierten Barrierefreiheitsdaten geliefert.",
+  "561bc45095355cf1": "Zur Nachricht springen",
+  "8d225e2010b85667": "Nachricht einklappen",
+  "364701b449086907": "Nachricht ausklappen",
+  "b4d65967585aebbc": ["Zur Nachricht springen: ", ["text"]],
   "89052811c1c99cf6": "inaktiv",
   "912e2ec7f0916961": "ausstehend",
   "ee09132fd00f7052": "läuft",
@@ -11035,7 +11049,6 @@
   "11fc20f20336b19a": "Auf diese Antwort antworten",
   "f6958f38dc87c712": "Ab dieser Antwort forken",
   "72f8e14b1246d224": "Auf diese Antwort antworten",
-  "b4d65967585aebbc": ["Zur Nachricht springen: ", ["text"]],
   "2e428efbedf8ca48": "Vorherige Runde",
   "97997b64983b4f64": "Nächste Runde",
   "570979af44ad1b2d": "Benutzernachricht",
@@ -21543,16 +21556,6 @@
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "2f9ab1ff39fa62d4": "T3-Code-Startseite",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Anhang"],
-        "other": [["count"], " Anhänge"]
-      }
-    ]
-  ],
   "edb38fdc9f7c97fa": "Nicht gesendeter Entwurf",
   "90a349d827d1dcf5": "Entwurf verwerfen",
   "849be05c37ee95a4": "Ordner ablegen erfordert die Desktop-App",

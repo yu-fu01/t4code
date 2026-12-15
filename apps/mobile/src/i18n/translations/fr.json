@@ -5170,6 +5170,16 @@
     " sur l’hôte du serveur ou enregistrez un jeton ici."
   ],
   "98ab3de98919a4ea": ["Impossible de vérifier ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pièce jointe"],
+        "other": [["count"], " pièces jointes"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10811,16 +10821,6 @@
     " sur le web ou le bureau, ou choisissez un autre modèle."
   ],
   "76dd7a460d949bda": "Le serveur n’a pas renvoyé de PDF. Vérifiez la connexion et réessayez.",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " pièce jointe"],
-        "other": [["count"], " pièces jointes"]
-      }
-    ]
-  ],
   "5c096da59920f00f": "Puce",
   "f92b4a0c6d770bb0": "Puce imbriquée",
   "28ea3e1a9f9cf7ad": ["Élément de liste ", ["n"]],
@@ -13097,6 +13097,10 @@
   ],
   "3c7d6219554ab7dc": "Trop de pièces jointes.",
   "7a107d22578ec4fd": ["Référence de ", ["label"], " dans ", ["source"]],
+  "561bc45095355cf1": "Aller au message",
+  "8d225e2010b85667": "Réduire le message",
+  "364701b449086907": "Développer le message",
+  "b4d65967585aebbc": ["Aller au message : ", ["text"]],
   "6de8e51516a62beb": ["Arrêt du workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Arrêter le workflow ", ["label"]],
   "c601a451642efad7": ["Arrêt de l’agent ", ["label"]],

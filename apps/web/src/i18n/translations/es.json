@@ -486,6 +486,16 @@
     " en el host del servidor o guarda un token aquí."
   ],
   "98ab3de98919a4ea": ["No se pudo verificar ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " adjunto"],
+        "other": [["count"], " adjuntos"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10365,6 +10375,10 @@
   "23fefe40b683dceb": "Datos de accesibilidad",
   "6bf2a0fd092728b2": "Se incluyeron elementos de accesibilidad estructurados, pero no tienen nombres ni valores legibles.",
   "2b3277dfb1df94a4": "La app o el backend de captura no proporcionó datos de accesibilidad verificados.",
+  "561bc45095355cf1": "Ir al mensaje",
+  "8d225e2010b85667": "Contraer mensaje",
+  "364701b449086907": "Expandir mensaje",
+  "b4d65967585aebbc": ["Ir al mensaje: ", ["text"]],
   "89052811c1c99cf6": "inactivo",
   "912e2ec7f0916961": "pendiente",
   "ee09132fd00f7052": "en ejecución",
@@ -10896,7 +10910,6 @@
   "11fc20f20336b19a": "Responder a esta respuesta",
   "f6958f38dc87c712": "Bifurcar desde esta respuesta",
   "72f8e14b1246d224": "Responder a esta respuesta",
-  "b4d65967585aebbc": ["Ir al mensaje: ", ["text"]],
   "2e428efbedf8ca48": "Turno anterior",
   "97997b64983b4f64": "Turno siguiente",
   "570979af44ad1b2d": "Mensaje del usuario",
@@ -21457,16 +21470,6 @@
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
   "2f9ab1ff39fa62d4": "Inicio de T4 Code",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " adjunto"],
-        "other": [["count"], " adjuntos"]
-      }
-    ]
-  ],
   "edb38fdc9f7c97fa": "Borrador sin enviar",
   "90a349d827d1dcf5": "Descartar borrador",
   "849be05c37ee95a4": "Para soltar carpetas se necesita la app de escritorio",

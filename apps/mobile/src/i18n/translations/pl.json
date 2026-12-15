@@ -5314,6 +5314,18 @@
     " na hoście serwera albo zapisz tutaj token."
   ],
   "98ab3de98919a4ea": ["Nie udało się zweryfikować ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " załączniki"],
+        "many": [["count"], " załączników"],
+        "one": [["count"], " załącznik"],
+        "other": [["count"], " załączników"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -11559,18 +11571,6 @@
     " na webie albo desktopie, albo wybierz inny model."
   ],
   "76dd7a460d949bda": "Serwer nie zwrócił pliku PDF. Sprawdź połączenie i spróbuj ponownie.",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " załączniki"],
-        "many": [["count"], " załączników"],
-        "one": [["count"], " załącznik"],
-        "other": [["count"], " załączników"]
-      }
-    ]
-  ],
   "5c096da59920f00f": "Punkt listy",
   "f92b4a0c6d770bb0": "Zagnieżdżony punkt listy",
   "28ea3e1a9f9cf7ad": ["Element listy ", ["n"]],
@@ -14085,6 +14085,10 @@
   ],
   "3c7d6219554ab7dc": "Za dużo załączników.",
   "7a107d22578ec4fd": ["odwołanie do ", ["label"], " w ", ["source"]],
+  "561bc45095355cf1": "Przejdź do wiadomości",
+  "8d225e2010b85667": "Zwiń wiadomość",
+  "364701b449086907": "Rozwiń wiadomość",
+  "b4d65967585aebbc": ["Przejdź do wiadomości: ", ["text"]],
   "6de8e51516a62beb": ["Zatrzymywanie workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Zatrzymaj workflow ", ["label"]],
   "c601a451642efad7": ["Zatrzymywanie agenta ", ["label"]],

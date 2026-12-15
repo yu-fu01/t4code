@@ -2302,3 +2302,56 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row?.textContent).toContain("git status");
   });
 });
+
+it("pins the scrolled-off user message at the top, switches turns, expands, and jumps back", async () => {
+  setup();
+  const longReply = (label: string) =>
+    Array.from({ length: 28 }, (_, index) => `${label} paragraph ${index + 1}.`).join("\n\n");
+  const entries = [
+    message("First turn prompt", { role: "user" }, "user-1"),
+    message(longReply("First reply"), { role: "assistant" }, "assistant-1"),
+    message(
+      "Second turn prompt line 1\nSecond turn prompt line 2\nSecond turn prompt line 3",
+      { role: "user" },
+      "user-2",
+    ),
+    message(longReply("Second reply"), { role: "assistant" }, "assistant-2"),
+  ];
+  const props = baseProps();
+  await using screen = await renderElement(
+    <div style={{ height: "420px" }}>
+      <MessagesTimeline {...props} timelineEntries={entries} />
+    </div>,
+  );
+
+  // Opening at the bottom of a long latest turn pins the latest user prompt.
+  await vi.waitFor(() => {
+    const sticky = screen.container.querySelector("[data-sticky-user-message]");
+    expect(sticky?.textContent).toContain("Second turn prompt line 1");
+  });
+
+  // Expanding reveals the full multiline prompt, and collapsing restores the compact bar.
+  await click(screen.button("Expand message"));
+  await vi.waitFor(() => {
+    const sticky = screen.container.querySelector("[data-sticky-user-message]");
+    expect(sticky?.textContent).toContain("Second turn prompt line 3");
+  });
+  await click(screen.button("Collapse message"));
+
+  // Scrolling up into the first turn's long reply switches the sticky bar dynamically.
+  const viewport = props.listRef.current!.getScrollableNode()!;
+  await act(() => {
+    viewport.scrollTop = 350;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+  await vi.waitFor(() => {
+    const sticky = screen.container.querySelector("[data-sticky-user-message]");
+    expect(sticky?.textContent).toContain("First turn prompt");
+  });
+
+  // Clicking the sticky bar jumps back to that user message and hides the bar once visible.
+  await click(screen.button(/^Jump to message:/));
+  await vi.waitFor(() => {
+    expect(screen.container.querySelector("[data-sticky-user-message]")).toBeNull();
+  });
+});

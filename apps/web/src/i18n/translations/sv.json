@@ -481,6 +481,16 @@
     " på servervärden eller spara en token här."
   ],
   "98ab3de98919a4ea": ["Kunde inte verifiera ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bilaga"],
+        "other": [["count"], " bilagor"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10330,6 +10340,10 @@
   "23fefe40b683dceb": "Tillgänglighetsdata",
   "6bf2a0fd092728b2": "Strukturerade tillgänglighetselement inkluderades, men de har inga läsbara namn eller värden.",
   "2b3277dfb1df94a4": "Appen eller inspelningsbackenden tillhandahöll ingen verifierad tillgänglighetsdata.",
+  "561bc45095355cf1": "Hoppa till meddelande",
+  "8d225e2010b85667": "Fäll ihop meddelande",
+  "364701b449086907": "Expandera meddelande",
+  "b4d65967585aebbc": ["Hoppa till meddelande: ", ["text"]],
   "89052811c1c99cf6": "inaktiv",
   "912e2ec7f0916961": "väntande",
   "ee09132fd00f7052": "körs",
@@ -10865,7 +10879,6 @@
   "11fc20f20336b19a": "Svara på det här svaret",
   "f6958f38dc87c712": "Forka från det här svaret",
   "72f8e14b1246d224": "Svara på det här svaret",
-  "b4d65967585aebbc": ["Hoppa till meddelande: ", ["text"]],
   "2e428efbedf8ca48": "Föregående omgång",
   "97997b64983b4f64": "Nästa omgång",
   "570979af44ad1b2d": "Användarmeddelande",
@@ -21351,16 +21364,6 @@
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "2f9ab1ff39fa62d4": "T4 Code start",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " bilaga"],
-        "other": [["count"], " bilagor"]
-      }
-    ]
-  ],
   "edb38fdc9f7c97fa": "Ej skickat utkast",
   "90a349d827d1dcf5": "Kasta utkast",
   "849be05c37ee95a4": "Att släppa mappar kräver skrivbordsappen",

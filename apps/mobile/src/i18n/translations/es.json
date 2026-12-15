@@ -5147,6 +5147,16 @@
     " en el host del servidor o guarda un token aquí."
   ],
   "98ab3de98919a4ea": ["No se pudo verificar ", ["provider"], ". ", ["detail"]],
+  "aba2fe3ecdb4e1ed": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " adjunto"],
+        "other": [["count"], " adjuntos"]
+      }
+    ]
+  ],
   "449bdf8b5897d197": [
     [
       "count",
@@ -10758,16 +10768,6 @@
     " en la web o el escritorio, o elige otro modelo."
   ],
   "76dd7a460d949bda": "El servidor no devolvió un PDF. Comprueba la conexión y vuelve a intentarlo.",
-  "aba2fe3ecdb4e1ed": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " adjunto"],
-        "other": [["count"], " adjuntos"]
-      }
-    ]
-  ],
   "5c096da59920f00f": "Viñeta",
   "f92b4a0c6d770bb0": "Viñeta anidada",
   "28ea3e1a9f9cf7ad": ["Elemento de lista ", ["n"]],
@@ -13050,6 +13050,10 @@
   ],
   "3c7d6219554ab7dc": "Demasiados adjuntos.",
   "7a107d22578ec4fd": ["Referencia de ", ["label"], " en ", ["source"]],
+  "561bc45095355cf1": "Ir al mensaje",
+  "8d225e2010b85667": "Contraer mensaje",
+  "364701b449086907": "Expandir mensaje",
+  "b4d65967585aebbc": ["Ir al mensaje: ", ["text"]],
   "6de8e51516a62beb": ["Deteniendo el flujo de trabajo ", ["label"]],
   "008cfd4cecc13fd4": ["Detener el flujo de trabajo ", ["label"]],
   "c601a451642efad7": ["Deteniendo el agente ", ["label"]],

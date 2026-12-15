@@ -120,7 +120,13 @@ import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
+import {
+  isEligibleStickyUserMessage,
+  resolveStickyUserMessage,
+  type StickyUserMessageAnchor,
+} from "@t3tools/client-runtime/sticky-user-message";
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
+import { StickyUserMessageBar } from "./StickyUserMessageBar";
 import { TimelineMinimap } from "./TimelineMinimap";
 import {
   type TimelineRowSharedState,
@@ -816,6 +822,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const runs = useStableHandoffRuns(runsProp);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
+  const stickyUserAnchors: StickyUserMessageAnchor[] = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (row?.kind === "message" && isEligibleStickyUserMessage(row.message)) {
+      stickyUserAnchors.push({ id: row.id, rowIndex: index });
+    }
+  }
   const restoreRowIndex =
     restoringThreadPosition && rememberedPosition?.atEnd === false
       ? rows.findIndex((row) => row.id === rememberedPosition.rowId)
@@ -929,6 +942,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [minimapHitStrip, setMinimapHitStrip] = useState({ left: 0, width: 0 });
   const [minimapCurrentIndex, setMinimapCurrentIndex] = useState<number | null>(null);
   const [minimapAtEnd, setMinimapAtEnd] = useState(false);
+  const [stickyUserRowId, setStickyUserRowId] = useState<string | null>(null);
   const handleAnchorReady = (info: { anchorIndex: number | undefined }) => {
     if (anchorMessageId !== null && info.anchorIndex !== undefined) {
       onAnchorReady(anchorMessageId, info.anchorIndex);
@@ -960,7 +974,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const refreshMinimap = useStableCallback(() => {
     const state = listRef.current?.getState?.();
     if (restoringThreadPosition || state?.data !== rows) return;
-    if (!state || minimapItems.length === 0) {
+    if (!state) {
       return;
     }
 
@@ -977,6 +991,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
           viewport.getBoundingClientRect().top -
           firstBufferedRow.getBoundingClientRect().top
         : state.scroll;
+
+    const nextStickyAnchor = resolveStickyUserMessage({
+      anchors: stickyUserAnchors,
+      scroll,
+      positionAtIndex: state.positionAtIndex,
+      sizeAtIndex: state.sizeAtIndex,
+    });
+    const nextStickyId = nextStickyAnchor?.id ?? null;
+    setStickyUserRowId((current) => (current === nextStickyId ? current : nextStickyId));
+
+    if (minimapItems.length === 0) {
+      return;
+    }
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
     // Long threads share a strip between items; it is in view if any of them is.
     const stripsInView = new Map<HTMLSpanElement, boolean>();
@@ -1676,6 +1703,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const scrollNode = listRef.current?.getScrollableNode();
     if (scrollNode) forwardWheelToTimeline(event, scrollNode);
   };
+  const stickyUserAnchor =
+    !restoringThreadPosition && !findActive && stickyUserRowId !== null
+      ? stickyUserAnchors.find((anchor) => anchor.id === stickyUserRowId)
+      : undefined;
+  const stickyUserRow =
+    stickyUserAnchor !== undefined ? rows[stickyUserAnchor.rowIndex] : undefined;
+  const stickyUserMessage = stickyUserRow?.kind === "message" ? stickyUserRow.message : null;
 
   if (showsEmptyState) {
     return (
@@ -1777,6 +1811,21 @@ const ConversationTimeline = memo(function ConversationTimeline({
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            {stickyUserAnchor !== undefined && stickyUserMessage !== null ? (
+              <StickyUserMessageBar
+                messageKey={stickyUserAnchor.id}
+                message={stickyUserMessage}
+                onWheel={forwardMinimapWheel}
+                onJump={() => {
+                  navigateTimeline();
+                  void listRef.current?.scrollToIndex({
+                    index: stickyUserAnchor.rowIndex,
+                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                  });
+                }}
+              />
+            ) : null}
             <TimelineMinimap
               items={minimapItems}
               hasPersistentGutter={minimapHasPersistentGutter}
