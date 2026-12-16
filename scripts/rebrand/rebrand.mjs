@@ -64,8 +64,9 @@ const RULES = [
   { id: "cli", re: /(node_modules\/|install\/cache\/)t3(?=\/)/g, to: "$1t4" },
   { id: "cli", re: /(\\\\)t3(?=\.(?:exe|cmd)\b)/g, to: "$1t4" },
   { id: "cli", re: /\\`t3\\`/g, to: "\\`t4\\`" },
-  // The npm manifest's `bin.t3` key, and the Windows scheduled task name in fixtures.
+  // The npm manifest's `bin.t3` key, `--filter=t3` / `--filter t3` workspace selectors, and Windows scheduled task name.
   { id: "cli", re: /(?<=bin\.)t3\b|(?<=\{ )t3(?=: Schema\.String)/g, to: "t4" },
+  { id: "cli", re: /(--filter[= ])t3\b/g, to: "$1t4" },
   { id: "app-name", re: /(?<![\w/.@-])t3code(?=-\$\{|-PC-)/g, to: "t4code" },
   // Unquoted app identity in fixtures: `Application Support/t3code-v2`, `x-scheme-handler/t3code`,
   // CSP `t3code-dev:`, spinner window titles `⠋ t3code`, `/t3code-certificate-approvals.json`.
