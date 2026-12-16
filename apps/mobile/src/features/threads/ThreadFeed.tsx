@@ -468,8 +468,8 @@ export interface ThreadFeedProps {
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
-  /** The sent message that "Edit from here" can rewind to; null when no rewind is possible. */
-  readonly rewindMessageId?: MessageId | null;
+  /** Sent user messages that "Edit from here" can rewind to; null when no rewind is possible. */
+  readonly rewindMessageIds?: ReadonlySet<MessageId> | null;
   readonly onRewindToMessage?: (message: RewindableMessage) => void;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -2126,7 +2126,7 @@ function renderFeedEntry(
     | "skills"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
-    | "rewindMessageId"
+    | "rewindMessageIds"
     | "onRewindToMessage"
     | "threadId"
     | "workspaceRoot"
@@ -2822,7 +2822,7 @@ function renderFeedEntry(
                   <SymbolView name="pencil" size={14} tintColor={iconSubtleColor} />
                 </Pressable>
               ) : null}
-              {props.onRewindToMessage && props.rewindMessageId === message.id ? (
+              {props.onRewindToMessage && props.rewindMessageIds?.has(message.id) ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={m(msg("Edit from here"))}
@@ -4146,7 +4146,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     worktreeSetup: props.worktreeSetup,
     preparingWorktree: props.preparingWorktree,
     dispatchingMessageId: props.dispatchingMessageId,
-    rewindMessageId: props.rewindMessageId ?? null,
+    rewindMessageIdsKey: props.rewindMessageIds ? [...props.rewindMessageIds].join(",") : "",
     unsettledTurnId,
     copiedRowId,
     expandedWorkGroups,
@@ -5031,7 +5031,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             setupDetailsOpen,
             onOpenSetupDetails: openSetupDetails,
             onEditPendingMessage: props.onEditPendingMessage,
-            rewindMessageId: props.rewindMessageId ?? null,
+            rewindMessageIds: props.rewindMessageIds ?? null,
             onRewindToMessage: props.onRewindToMessage,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             onCiteAssistantText: props.onCiteAssistantText,

@@ -1,11 +1,12 @@
-// @effect-diagnostics globalTimers:off - Promise-based wait used from React handlers, outside an Effect runtime.
-import type {
-  CommandId,
-  MessageId,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2RunStatus,
-  RunAttemptId,
+// oxlint-disable effecttsgo/global-timers -- Promise-based wait used from React handlers, outside an Effect runtime.
+import {
+  findProviderHandoffAtRewindBoundary,
+  type CommandId,
+  type MessageId,
+  type OrchestrationV2Checkpoint,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2RunStatus,
+  type RunAttemptId,
 } from "@t3tools/contracts";
 import { msg, type M } from "gt-i18n";
 
@@ -23,14 +24,45 @@ const SETTLED_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus> = new Set([
 
 // A missing or failed snapshot (no git, a side chat, a capture error) still pins a
 // conversation position; only restoring files needs a ready one.
-export function isRewindableCheckpoint(checkpoint: Pick<OrchestrationV2Checkpoint, "status">) {
+function isRewindableCheckpoint(checkpoint: Pick<OrchestrationV2Checkpoint, "status">) {
   return checkpoint.status !== "stale";
+}
+
+function isRunPinnedForRewind(
+  projection: ThreadStructure,
+  run: ThreadStructure["runs"][number],
+): boolean {
+  return (
+    projection.checkpoints.some(
+      (checkpoint) =>
+        checkpoint.runId === run.id &&
+        checkpoint.appRunOrdinal !== null &&
+        isRewindableCheckpoint(checkpoint),
+    ) || findRevertCheckpoint(projection, run.ordinal)?.conversationOnly === true
+  );
+}
+
+function hasThreadStartCheckpoint(
+  projection: ThreadStructure | null,
+  hasMoreHistory: boolean,
+): boolean {
+  if (!projection || !findRevertCheckpoint(projection, 0)) return false;
+  // The current fork's marker separates the paged parent prefix from all local runs.
+  return (
+    !hasMoreHistory ||
+    projection.visibleTurnItems.some(
+      (row) =>
+        row.visibility === "synthetic" &&
+        row.item.type === "fork" &&
+        row.item.targetThreadId === projection.thread.id,
+    )
+  );
 }
 
 /**
  * Run ordinals the conversation can be reverted to: those whose provider turn belongs to the
- * active provider thread, plus 0 for the thread start. Empty without a live provider session
- * on the thread's selected instance.
+ * active provider thread (or that sit right before an inline provider handoff boundary), plus 0
+ * for the thread start. Empty without a live provider session on the thread's selected instance.
  */
 export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | null) {
   const available = new Set<number>();
@@ -58,6 +90,14 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
     }
   }
   for (const run of projection.runs) {
+    if (
+      providerThread.firstRunOrdinal === run.ordinal + 1 &&
+      findProviderHandoffAtRewindBoundary(providerThread, run, projection.contextHandoffs)?.delivery
+        ?.status === "inline" &&
+      findRevertCheckpoint(projection, run.ordinal)?.conversationOnly
+    ) {
+      available.add(run.ordinal);
+    }
     if (run.activeAttemptId === null) continue;
     const attempt = attemptsById.get(run.activeAttemptId);
     const providerTurn =
@@ -74,6 +114,44 @@ export interface LatestRewindTarget {
   readonly messageId: MessageId;
   /** The run ordinal to revert to: the run before the latest one, or 0 for the thread start. */
   readonly turnCount: number;
+}
+
+/**
+ * Every settled user message in the loaded window that can be edited & resent, mapped to the run
+ * ordinal it rewinds to (matching the web timeline's rewind targets). Empty while any run is active.
+ */
+export function deriveRewindTurnCountsByMessageId(input: {
+  readonly projection: ThreadStructure | null;
+  readonly hasMoreHistory: boolean;
+}): ReadonlyMap<MessageId, number> {
+  const { projection } = input;
+  const targets = new Map<MessageId, number>();
+  if (projection === null) return targets;
+  const nonRolledBack = projection.runs
+    .filter((run) => run.status !== "rolled_back")
+    .sort((left, right) => left.ordinal - right.ordinal);
+  if (nonRolledBack.length === 0) return targets;
+  if (nonRolledBack.some((run) => !SETTLED_RUN_STATUSES.has(run.status))) return targets;
+  const available = deriveAvailableRevertTurnCounts(projection);
+  if (available.size === 0) return targets;
+  const startAvailable =
+    hasThreadStartCheckpoint(projection, input.hasMoreHistory) && available.has(0);
+  let previous: ThreadStructure["runs"][number] | undefined;
+  for (const run of nonRolledBack) {
+    const turnCount =
+      previous === undefined
+        ? startAvailable
+          ? 0
+          : undefined
+        : isRunPinnedForRewind(projection, previous) && available.has(previous.ordinal)
+          ? previous.ordinal
+          : undefined;
+    if (turnCount !== undefined && run.userMessageId !== null) {
+      targets.set(run.userMessageId, turnCount);
+    }
+    previous = run;
+  }
+  return targets;
 }
 
 /**
@@ -102,17 +180,10 @@ export function deriveLatestRewindTarget(input: {
   if (!SETTLED_RUN_STATUSES.has(latest.status)) return null;
   let turnCount: number;
   if (previous === undefined) {
-    if (input.hasMoreHistory || findRevertCheckpoint(projection, 0) === undefined) return null;
+    if (!hasThreadStartCheckpoint(projection, input.hasMoreHistory)) return null;
     turnCount = 0;
   } else {
-    const previousRunId = previous.id;
-    const pinned = projection.checkpoints.some(
-      (checkpoint) =>
-        checkpoint.runId === previousRunId &&
-        checkpoint.appRunOrdinal !== null &&
-        isRewindableCheckpoint(checkpoint),
-    );
-    if (!pinned) return null;
+    if (!isRunPinnedForRewind(projection, previous)) return null;
     turnCount = previous.ordinal;
   }
   if (!deriveAvailableRevertTurnCounts(projection).has(turnCount)) return null;
@@ -178,8 +249,8 @@ export function waitForThreadRewind(input: {
         thread.providerThreads.some(
           (providerThread) =>
             (providerThread.id === providerThreadId ||
-              // Claude resets to a fresh root session when rewinding to thread start.
-              (turnCount === 0 &&
+              // Claude resets to a fresh root session when rewinding to thread start or a handoff boundary.
+              ((turnCount === 0 || initialProviderThread?.firstRunOrdinal === turnCount + 1) &&
                 providerThread.ownerNodeId === null &&
                 providerThread.appThreadId === initial?.thread.id &&
                 providerThread.providerInstanceId === initialProviderThread?.providerInstanceId &&

@@ -9,6 +9,7 @@ import {
 import {
   type ChatAttachment,
   CommandId,
+  type MessageId,
   type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ScopedThreadRef,
@@ -30,6 +31,7 @@ import {
 } from "./use-composer-drafts";
 
 export interface RewindableMessage {
+  readonly id: MessageId;
   readonly text: string;
   readonly context?: OrchestrationMessageContext;
   readonly attachments?: ReadonlyArray<ChatAttachment>;

@@ -16,7 +16,7 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Dialog from "../../components/ui/Dialog";
 import {
-  deriveLatestRewindTarget,
+  deriveRewindTurnCountsByMessageId,
   findRevertCheckpoint,
 } from "@t3tools/client-runtime/state/thread-rewind";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
@@ -1547,7 +1547,7 @@ function ThreadDetailBody(
     props.serverConfig?.providers.find(
       (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
     )?.supportsConversationRollback !== false;
-  const rewindTarget =
+  const rewindTurnCountsByMessageId =
     props.canOperateThread &&
     supportsConversationRollback &&
     !isProviderSubagent &&
@@ -1556,29 +1556,29 @@ function ThreadDetailBody(
     !rewindingThread &&
     props.dispatchingMessageId === null &&
     props.composerDraftKey === selectedThreadKey
-      ? deriveLatestRewindTarget({
+      ? deriveRewindTurnCountsByMessageId({
           projection: rewindProjection,
           hasMoreHistory: props.historyControls?.hasMoreHistory === true,
         })
       : null;
-  const rewindFiles =
-    rewindTarget === null || rewindProjection === null || !props.selectedThread.worktreePath
-      ? null
-      : rewindFileRestore({
-          projection: rewindProjection,
-          checkpoint: findRevertCheckpoint(rewindProjection, rewindTarget.turnCount),
-          taskFolder: undefined,
-        });
+  const rewindMessageIds =
+    rewindTurnCountsByMessageId && rewindTurnCountsByMessageId.size > 0
+      ? new Set(rewindTurnCountsByMessageId.keys())
+      : null;
 
-  const rewindToMessage = async (message: RewindableMessage, restoreFiles: boolean) => {
+  const rewindToMessage = async (
+    message: RewindableMessage,
+    turnCount: number,
+    restoreFiles: boolean,
+  ) => {
     const threadRef = props.selectedThreadDetailRef;
-    if (rewindTarget === null || threadRef === null) return;
+    if (threadRef === null) return;
     const scope = threadScope.current.signal;
     setRewindingThread(true);
     const rewound = await settlePromise(() =>
       rewindThreadToMessage({
         threadRef,
-        turnCount: rewindTarget.turnCount,
+        turnCount,
         restoreFiles,
         message,
         revertCheckpoint,
@@ -1602,7 +1602,16 @@ function ThreadDetailBody(
   };
 
   const handleRewindToMessage = (message: RewindableMessage) => {
-    if (rewindTarget === null) return;
+    const turnCount = rewindTurnCountsByMessageId?.get(message.id);
+    if (turnCount === undefined) return;
+    const rewindFiles =
+      rewindProjection === null || !props.selectedThread.worktreePath
+        ? null
+        : rewindFileRestore({
+            projection: rewindProjection,
+            checkpoint: findRevertCheckpoint(rewindProjection, turnCount),
+            taskFolder: undefined,
+          });
     void Haptics.selectionAsync();
     Dialog.alert(
       gt`Edit from here?`,
@@ -1616,13 +1625,13 @@ function ThreadDetailBody(
               {
                 text: gt`Revert files too`,
                 style: "destructive" as const,
-                onPress: () => void rewindToMessage(message, true),
+                onPress: () => void rewindToMessage(message, turnCount, true),
               },
             ]
           : []),
         {
           text: gt`Revert and keep changes`,
-          onPress: () => void rewindToMessage(message, false),
+          onPress: () => void rewindToMessage(message, turnCount, false),
         },
       ],
     );
@@ -1819,7 +1828,7 @@ function ThreadDetailBody(
                         ? null
                         : handleEditPendingMessage
                     }
-                    rewindMessageId={rewindTarget?.messageId ?? null}
+                    rewindMessageIds={rewindMessageIds}
                     onRewindToMessage={handleRewindToMessage}
                     contentPresentation={props.contentPresentation}
                     syncing={props.syncing}
