@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/expo";
+import { useSelfHostedAuth } from "../cloud/selfHostedAuth";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -20,7 +20,7 @@ export function WelcomeRouteScreen() {
   const signIn = gt`Sign in to ${{ product: "T4 Connect" }}`;
   const pair = gt`Connect locally instead`;
   const focused = useIsFocused();
-  const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isSignedIn } = useSelfHostedAuth();
   const paired = useAtomValue(
     environmentCatalog.catalogValueAtom,
     (catalog) => catalog.entries.size > 0,
