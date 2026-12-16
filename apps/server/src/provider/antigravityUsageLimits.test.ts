@@ -56,7 +56,7 @@ const USER_HOME = "/t3-test-user-home";
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-const probeWith = Effect.fn("probeWith")(function* (input: {
+const makeProbeWith = Effect.fn("makeProbeWith")(function* (input: {
   readonly script: string;
   readonly version?: string | null;
   readonly signedIn?: boolean;
@@ -86,7 +86,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   const executablePath = path.join(root, "agy");
   yield* fs.writeFileString(executablePath, `#!/bin/sh\n${input.script}\n`);
   yield* fs.chmod(executablePath, 0o755);
-  const usage = yield* makeAntigravityUsageProbe({
+  return yield* makeAntigravityUsageProbe({
     profileDirectory,
     authMethod: "oauth-personal",
     environment: { PATH: "/usr/bin:/bin", HOME: USER_HOME, ...input.environment },
@@ -95,6 +95,10 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       version: input.version === undefined ? "1.5.22" : input.version,
     }),
   });
+});
+
+const probeWith = Effect.fn("probeWith")(function* (input: Parameters<typeof makeProbeWith>[0]) {
+  const usage = yield* makeProbeWith(input);
   return yield* usage.probe;
 });
 
@@ -317,6 +321,54 @@ describe("Antigravity usage limits", () => {
         });
         expect(yield* usage.accountEmail).toBe(expected);
       }).pipe(Effect.scoped),
+    );
+
+    it.effect.each([
+      {
+        name: "with a provider label",
+        statusLine: "Signed in as person@x.com (Google OAuth).",
+        expected: "person@x.com",
+      },
+      {
+        name: "without a provider label",
+        statusLine: "Signed in as person@x.com.",
+        expected: "person@x.com",
+      },
+      {
+        name: "ignores non-email login status text",
+        statusLine: "Signed in as API key.",
+        expected: undefined,
+      },
+    ])(
+      "resolves keyring account email via `agy login --status` ($name) and clears it on reset",
+      ({ statusLine, expected }) =>
+        Effect.gen(function* () {
+          if (yield* HostProcess.isWindows) return;
+          const usage = yield* makeProbeWith({
+            signedIn: false,
+            authStateMethodId: "oauth-personal",
+            environment: { HOME: "/host-home" },
+            script: [
+              `[ "$HOME" = "/host-home" ] || exit 8`,
+              `[ -z "\${SSH_CONNECTION:-}" ] || exit 7`,
+              `[ -z "\${AGY_ACP_FORCE_FILE_STORAGE:-}" ] || exit 6`,
+              `[ -z "\${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-}" ] || exit 5`,
+              `if [ "$1 $2" = "usage --json" ]; then`,
+              `  printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
+              `elif [ "$1 $2" = "login --status" ]; then`,
+              `  printf '%s\\n' ${shellQuote(statusLine)}`,
+              `else`,
+              `  exit 9`,
+              `fi`,
+            ].join("\n"),
+          });
+          expect(yield* usage.accountEmail).toBeUndefined();
+          const limits = yield* usage.probe;
+          expect(limits.unavailable).toBeUndefined();
+          expect(yield* usage.accountEmail).toBe(expected);
+          yield* usage.clear;
+          expect(yield* usage.accountEmail).toBeUndefined();
+        }).pipe(Effect.scoped),
     );
   });
 });

@@ -69,6 +69,16 @@ const AcpAuthState = Schema.Struct({
 });
 const decodeAcpAuthState = Schema.decodeUnknownOption(Schema.fromJsonString(AcpAuthState));
 
+const parseLoginStatusEmail = (stdout: string): string | undefined => {
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const match = /^Signed in as\s+([^\s@]+@[^\s@().]+(?:\.[^\s@().]+)*)(?:\s+\([^)]*\))?\.?$/.exec(
+      rawLine.trim(),
+    );
+    if (match?.[1]) return match[1];
+  }
+  return undefined;
+};
+
 const WINDOWS: Record<
   string,
   { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
@@ -154,6 +164,66 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-oauth-token",
   );
 
+  let cachedKeyringEmail: string | undefined;
+
+  const hasProfileKeyringAuth = Effect.gen(function* () {
+    if (input.authMethod !== "oauth-personal") return false;
+    const authStateText = yield* fs
+      .readFileString(authStatePath)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const authState =
+      authStateText === undefined ? Option.none() : decodeAcpAuthState(authStateText);
+    return Option.isSome(authState) && authState.value.methodId === input.authMethod;
+  });
+
+  // Shares the enclosing probe or email-refresh span.
+  const runCli = Effect.fnUntraced(function* (
+    executablePath: string,
+    args: readonly string[],
+    env: Record<string, string | undefined>,
+    maxStdoutBytes: number,
+  ) {
+    const resolved = yield* resolveSpawnCommand(executablePath, args, { env });
+    const child = yield* spawner.spawn(
+      ChildProcess.make(resolved.command, resolved.args, {
+        cwd: usageHome,
+        env,
+        extendEnv: false,
+        shell: resolved.shell,
+        stdin: "ignore",
+      }),
+    );
+    return yield* Effect.all(
+      [
+        collectUint8StreamText({ stream: child.stdout, maxBytes: maxStdoutBytes }),
+        collectUint8StreamText({ stream: child.stderr, maxBytes: 16 * 1024 }),
+        child.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+  });
+
+  // Keychain sign-ins on macOS omit `antigravity-oauth-token`, so resolve the account email via
+  // `agy login --status` in the same host environment and cache it for `accountEmail`.
+  const refreshKeyringEmail = Effect.fn("AntigravityUsageProbe.refreshKeyringEmail")(
+    function* (executablePath: string, env: Record<string, string | undefined>) {
+      const [stdout, stderr, exitCode] = yield* runCli(
+        executablePath,
+        ["login", "--status"],
+        env,
+        16 * 1024,
+      );
+      if (Number(exitCode) === 0) {
+        cachedKeyringEmail = parseLoginStatusEmail(stdout.text);
+        return;
+      }
+      if (/not signed in|please sign in/i.test(`${stdout.text}\n${stderr.text}`)) {
+        cachedKeyringEmail = undefined;
+      }
+    },
+    (effect) => effect.pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.ignore),
+  );
+
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     // API-key and Agent Platform sign-ins have no account quota.
@@ -161,21 +231,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
     const hasProfileToken = yield* fs.exists(tokenPath);
-    if (!hasProfileToken) {
+    if (hasProfileToken) {
+      cachedKeyringEmail = undefined;
+    } else {
       yield* fs.remove(usageTokenPath, { force: true });
       // Personal sign-ins only: for Gemini Enterprise, agy reports buckets that ignore the shared quota pool.
       // `agy acp` inherits the host HOME and can authenticate via the OS keyring's unified token
       // without writing a per-profile token file; `acp-auth-state.json` records that sign-in.
-      const authStateText = yield* fs
-        .readFileString(authStatePath)
-        .pipe(Effect.orElseSucceed(() => undefined));
-      const authState =
-        authStateText === undefined ? Option.none() : decodeAcpAuthState(authStateText);
-      const hasProfileKeyringAuth =
-        input.authMethod === "oauth-personal" &&
-        Option.isSome(authState) &&
-        authState.value.methodId === input.authMethod;
-      if (!hasProfileKeyringAuth) {
+      if (!(yield* hasProfileKeyringAuth)) {
+        cachedKeyringEmail = undefined;
         return makeUnavailableUsageLimits({
           checkedAt,
           reason: "unsupported",
@@ -207,28 +271,20 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       hasProfileToken ? usageHome : undefined,
       caBundlePath,
     );
-    const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
+    const [stdout, stderr, exitCode] = yield* runCli(
+      executable.executablePath,
+      ["usage", "--json"],
       env,
-    });
-    const child = yield* spawner.spawn(
-      ChildProcess.make(resolved.command, resolved.args, {
-        cwd: usageHome,
-        env,
-        extendEnv: false,
-        shell: resolved.shell,
-        stdin: "ignore",
-      }),
+      256 * 1024,
     );
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        collectUint8StreamText({ stream: child.stdout, maxBytes: 256 * 1024 }),
-        collectUint8StreamText({ stream: child.stderr, maxBytes: 16 * 1024 }),
-        child.exitCode,
-      ],
-      { concurrency: "unbounded" },
-    );
-    if (Number(exitCode) === 0) return antigravityUsageOutputToLimits(stdout.text, checkedAt);
+    if (Number(exitCode) === 0) {
+      if (!hasProfileToken) {
+        yield* refreshKeyringEmail(executable.executablePath, env);
+      }
+      return antigravityUsageOutputToLimits(stdout.text, checkedAt);
+    }
     if (/please sign in/i.test(stderr.text)) {
+      cachedKeyringEmail = undefined;
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -269,15 +325,28 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     // Only the address is decoded, so the same account merges across machines and instances.
     accountEmail:
       input.authMethod === "oauth-personal" || input.authMethod === "oauth-business"
-        ? fs.readFileString(tokenPath).pipe(
-            Effect.map(
-              (text) =>
-                Option.getOrUndefined(decodeTokenEmail(text))?.id_token_email?.trim() || undefined,
+        ? fs.exists(tokenPath).pipe(
+            Effect.flatMap((hasToken) =>
+              hasToken
+                ? fs
+                    .readFileString(tokenPath)
+                    .pipe(
+                      Effect.map(
+                        (text) =>
+                          Option.getOrUndefined(decodeTokenEmail(text))?.id_token_email?.trim() ||
+                          undefined,
+                      ),
+                    )
+                : hasProfileKeyringAuth.pipe(
+                    Effect.map((authenticated) => (authenticated ? cachedKeyringEmail : undefined)),
+                  ),
             ),
             Effect.orElseSucceed(() => undefined),
           )
         : Effect.undefined,
     // Sign-out removes the copied credential with the instance's own.
-    clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    clear: Effect.sync(() => {
+      cachedKeyringEmail = undefined;
+    }).pipe(Effect.andThen(fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore))),
   };
 });
