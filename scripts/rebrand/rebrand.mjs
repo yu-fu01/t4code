@@ -78,6 +78,7 @@ const RULES = [
   // `t3@<version>` is left alone on purpose: it names upstream's npm package, and `t4` on npm is not ours.
   { id: "cli", re: /(?<![\w@/.-])t3 (?=\$\{|--help\b|is uninstalled\b|cli\b)/g, to: "t4 " },
   { id: "brand", re: /\bT3 home\b/g, to: "T4 home" },
+  { id: "brand", re: /\bT3 team\b/g, to: "T4 team" },
   { id: "brand", re: /T3 Connect/g, to: "T4 Connect" },
   { id: "brand", re: /T3 Code/g, to: "T4 Code" },
   { id: "brand", re: /T3Code/g, to: "T4Code" },

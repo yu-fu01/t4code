@@ -8,7 +8,7 @@ FOUR='M89 37H102V70H109.9V80.5H102V93H89V80.5H66V70L89 37ZM89 56.4L79.5 70H89V56
 FOUR_COMMA='M89,37H102V70H109.9V80.5H102V93H89V80.5H66V70L89,37ZM89,56.4L79.5,70H89V56.4Z'
 
 # 1. Vector sources: replace the "3" glyph path with the "4" glyph path.
-git grep -lIE 'M86\.7253[ ,]93\.96C' -- . ':!.repos/**' ':!apps/marketing/**' | while read -r f; do
+(git grep -lIE 'M86\.7253[ ,]93\.96C' -- . ':!.repos/**' ':!apps/marketing/**' || true) | while read -r f; do
   perl -0pi -e "s/M86\.7253 93\.96C[^Z]*Z/${FOUR}/g; s/M86\.7253,93\.96C[^Z]*Z/${FOUR_COMMA}/g" "$f"
 done
 
@@ -85,5 +85,75 @@ for v in dev nightly; do
 done
 for v in dev nightly prod; do glyph_png black 555 1152 white "$m/android-splash-icon-$v.png"; done
 perl -pi -e 's/androidAdaptiveBackgroundColor: "#000000"/androidAdaptiveBackgroundColor: "#FFFFFF"/' apps/mobile/app.config.ts
+
+# Mobile welcome illustration: 3D-extruded chrome-lavender T4 mark matching the orbital hero scene.
+# Built via native ImageMagick gradients/compositing so it does not rely on SVG gradient support in MSVG.
+if [[ -f "$m/welcome-motion/horizon.jpg" ]]; then
+  cat > "$tmp/welcome-mask.svg" <<EOF
+<svg width="840" height="648" viewBox="0 0 840 648" xmlns="http://www.w3.org/2000/svg">
+<g transform="translate(80, 116) scale(7.214) translate(-15.5309, -37)">
+<path d="${T}${FOUR}" fill="#FFFFFF"/>
+</g>
+</svg>
+EOF
+  magick -background none "$tmp/welcome-mask.svg" -alpha extract "$tmp/welcome-mask.png"
+
+  # Front face: vertical white -> lavender -> ice reflection + crisp white inner rim highlight.
+  magick -size 1x1 \
+    xc:'#FFFFFF' xc:'#FFFFFF' xc:'#FEFDFF' xc:'#FAF8FF' xc:'#F0ECFE' \
+    xc:'#D9D6F5' xc:'#C4C3ED' xc:'#D6D6F5' xc:'#E7E8FD' xc:'#F2F2FF' \
+    -append -filter Catrom -resize 840x408! \
+    -background '#FFFFFF' -gravity south -extent 840x524 \
+    -background '#F2F2FF' -gravity north -extent 840x648 \
+    -gravity northwest \
+    "$tmp/welcome-mask.png" -alpha off -compose CopyOpacity -composite \
+    "$tmp/welcome-face-base.png"
+
+  magick "$tmp/welcome-mask.png" \
+    \( +clone -morphology Erode Disk:2.5 \) \
+    -compose MinusSrc -composite -evaluate Multiply 0.75 \
+    "$tmp/welcome-rim-alpha.png"
+  magick -size 840x648 xc:'#FFFFFF' "$tmp/welcome-rim-alpha.png" -alpha off -compose CopyOpacity -composite \
+    "$tmp/welcome-rim.png"
+  magick "$tmp/welcome-face-base.png" "$tmp/welcome-rim.png" -compose Over -composite "$tmp/welcome-face.png"
+
+  # 3D downward extrusion (+2px right, +14px down at 1x) with horizontal metallic violet sheen.
+  cp "$tmp/welcome-mask.png" "$tmp/welcome-ext-mask.png"
+  for step in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+    dx=$(( (step * 4 + 7) / 14 ))
+    dy=$(( step * 2 ))
+    magick "$tmp/welcome-ext-mask.png" \
+      \( "$tmp/welcome-mask.png" -background black -page "+${dx}+${dy}" -flatten \) \
+      -compose Lighten -composite "$tmp/welcome-ext-mask.png"
+  done
+  magick -size 1x1 \
+    xc:'#DDD6F8' xc:'#B8AFE5' xc:'#7C70BC' xc:'#584D8C' xc:'#8C7FD4' \
+    xc:'#B2A3FB' xc:'#5B4E99' xc:'#6D60B4' xc:'#A89FF8' xc:'#53458F' xc:'#C8C3F6' \
+    +append -filter Catrom -resize 840x648! \
+    \( -size 840x648 gradient:'#FFFFFF-#D8D4EC' \) -compose Multiply -composite \
+    "$tmp/welcome-ext-mask.png" -alpha off -compose CopyOpacity -composite \
+    "$tmp/welcome-extrude.png"
+
+  magick -size 840x648 xc:none \
+    "$tmp/welcome-extrude.png" -compose Over -composite \
+    "$tmp/welcome-face.png" -compose Over -composite \
+    -filter Lanczos -resize 420x324! \
+    -strip -define png:exclude-chunks=date,time "PNG32:$m/welcome-motion/mark.png"
+
+  # Re-composite static welcome.jpg from the final-frame motion layers (640x380 * 3 = 1920x1140).
+  # Matches packages/client-runtime/src/welcomeMotion.ts at ms = duration.
+  magick "$m/welcome-motion/horizon.jpg" \
+    "$m/welcome-motion/orbits.png" -geometry +0+0 -composite \
+    \( "$m/welcome-motion/light.png" -resize 91x91 \) -geometry +537+441 -composite \
+    \( "$m/welcome-motion/light.png" -resize 158x158 \) -geometry +1182+181 -composite \
+    \( "$m/welcome-motion/light.png" -resize 137x137 \) -geometry +652+594 -composite \
+    \( "$m/welcome-motion/light.png" -resize 134x134 \) -geometry +326+184 -composite \
+    \( "$m/welcome-motion/light.png" -resize 82x82 \) -geometry +1434+664 -composite \
+    \( "$m/welcome-motion/light.png" -resize 74x74 \) -geometry +1584+194 -composite \
+    \( "$m/welcome-motion/light.png" -resize 98x98 \) -geometry +1293+513 -composite \
+    "$m/welcome-motion/mark.png" -geometry +750+246 -composite \
+    "$m/welcome-motion/spark.png" -geometry +939+626 -composite \
+    -strip -quality 90 "$m/welcome.jpg"
+fi
 
 echo "Icons regenerated."

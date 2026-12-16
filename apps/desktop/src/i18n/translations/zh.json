@@ -1,7 +1,7 @@
 {
   "bc3b4fccb3f9acbb": "T4 Code 启动失败",
   "36fa84bad526e79f": "此 T4 主目录不可用",
-  "4edb193bfa68bda2": "Enter the root URL of a running T4 Code development server on this device, your LAN or your tailnet.",
+  "4edb193bfa68bda2": "请输入正在此设备、局域网或 Tailscale 网络上运行的 T4 Code 开发服务器的根 URL。",
   "be9c862bf6362cf6": "请输入包含 index.html 的构建目录的完整路径。",
   "2fcf62b16083c240": "无法保存前端偏好设置",
   "e65bbe9fcd576a10": "确定",
@@ -30,38 +30,38 @@
   "99214b664ae34f1d": "本次启动 T4 Code 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
   "09cb05c07588d12c": "正在回退到 Windows 后端，以便打开 T4 Code。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
-  "13d6daa0bdb0da41": "Another T4 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t4 update`. If the older launcher cannot update, run `t4 service uninstall` and optionally reinstall with `t4 service install` from a current CLI. Use `npx t4@latest` if `t4` is missing or outdated, and pass `--base-dir` with the service's T4 home to each command. Then reopen T4 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
+  "13d6daa0bdb0da41": "另一个 T4 Code 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `t4 update`。如果旧版启动器无法更新，请运行 `t4 service uninstall`，并可使用当前 CLI 运行 `t4 service install` 重新安装。如果 `t4` 缺失或过旧，请使用 `npx t4@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 T4 主目录。然后重新打开 T4 Code。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。",
   "bcaad343d5362647": [
-    "The T4 Code background service is using this T4 home (PID ",
+    "T4 Code 后台服务正在使用此 T4 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    ", version ",
+    "，版本 ",
     ["version"],
-    "). Stop it with `t4 service uninstall`, passing `--base-dir` with this T4 home, and reopen T4 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。请使用 `t4 service uninstall` 停止它，并通过 `--base-dir` 传入此 T4 主目录，然后重新打开 T4 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
   "96b5b1026ec5fd4a": [
-    "The T4 Code background service is using this T4 home (PID ",
+    "T4 Code 后台服务正在使用此 T4 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    "). Stop it with `t4 service uninstall`, passing `--base-dir` with this T4 home, and reopen T4 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。请使用 `t4 service uninstall` 停止它，并通过 `--base-dir` 传入此 T4 主目录，然后重新打开 T4 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
   "e64f793b56a5fd15": [
-    "Another T4 Code server (for example `t4 serve`, or one started over SSH) is using this T4 home (PID ",
+    "另一个 T4 Code 服务器（例如 `t4 serve`，或通过 SSH 启动的服务器）正在使用此 T4 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    ", version ",
+    "，版本 ",
     ["version"],
-    "). If a T4 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T4 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。如果是另一台机器上的 T4 Code 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 T4 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
   "f565183790e1c15c": [
-    "Another T4 Code server (for example `t4 serve`, or one started over SSH) is using this T4 home (PID ",
+    "另一个 T4 Code 服务器（例如 `t4 serve`，或通过 SSH 启动的服务器）正在使用此 T4 主目录（PID ",
     ["pid"],
-    ", port ",
+    "，端口 ",
     ["port"],
-    "). If a T4 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T4 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "）。如果是另一台机器上的 T4 Code 应用通过 SSH 启动了它，该应用会重新启动它：请在那里移除或断开该 SSH 环境，或退出该应用。然后停止该服务器，并重新打开 T4 Code。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"
   ],
   "90ccaf218f2b1927": "设置屏幕录制",
   "bec9cd92b8557fb9": "设置辅助功能",
@@ -181,7 +181,7 @@
   "212f81a832f97856": "前置全部窗口",
   "b6cdad5a66a21f36": "帮助",
   "cfbdf75fdb0c8102": "自定义前端",
-  "00a2a3f96b727414": "T4 Code will load this frontend at startup. Switch back anytime from View.",
+  "00a2a3f96b727414": "T4 Code 将在启动时加载此前端。你可以随时通过“视图”菜单切换回来。",
   "8186594f19285dea": "开发服务器 URL 或构建目录",
   "d0e24bc088b596e9": "浏览…",
   "823f1de841139edb": "请仅使用你信任的代码。",
