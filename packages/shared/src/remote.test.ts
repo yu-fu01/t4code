@@ -66,6 +66,29 @@ describe("remote", () => {
     });
   });
 
+  it("preserves self-hosted relay environment paths when resolving pairing targets", () => {
+    expect(
+      resolveRemotePairingTarget({
+        pairingUrl: "https://relay.example.com/e/env-1/pair#token=pairing-token",
+      }),
+    ).toEqual({
+      credential: "pairing-token",
+      httpBaseUrl: "https://relay.example.com/e/env-1",
+      wsBaseUrl: "wss://relay.example.com/e/env-1",
+    });
+
+    expect(
+      resolveRemotePairingTarget({
+        host: "https://relay.example.com/t4-relay/e/env-1/",
+        pairingCode: "pairing-token",
+      }),
+    ).toEqual({
+      credential: "pairing-token",
+      httpBaseUrl: "https://relay.example.com/t4-relay/e/env-1",
+      wsBaseUrl: "wss://relay.example.com/t4-relay/e/env-1",
+    });
+  });
+
   it("round-trips pairing urls through app links on every channel scheme", () => {
     const pairingUrl = "https://vps.example.com/pair#token=ABC123";
     const appLink = buildPairingAppLink(pairingUrl);

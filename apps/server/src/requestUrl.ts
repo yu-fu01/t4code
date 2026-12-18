@@ -34,6 +34,40 @@ export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option
   return Option.some(url);
 };
 
+function cleanForwardedPrefix(
+  request: HttpServerRequest.HttpServerRequest,
+  origin: string,
+): string {
+  const raw = firstHeader(request.headers["x-forwarded-prefix"]);
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "";
+  const clean = raw.replace(/\/+$/u, "");
+  if (clean.length === 0) return "";
+  const resolved = URL.parse(clean, origin);
+  if (
+    resolved === null ||
+    resolved.origin !== origin ||
+    resolved.pathname !== clean ||
+    resolved.search !== "" ||
+    resolved.hash !== ""
+  ) {
+    return "";
+  }
+  return clean;
+}
+
+/**
+ * The client-visible base URL for this environment, including a relay's
+ * `X-Forwarded-Prefix` (for example `https://relay.example/e/<environmentId>`),
+ * without a trailing slash.
+ */
+export const publicRequestBaseUrl = (
+  request: HttpServerRequest.HttpServerRequest,
+): Option.Option<string> =>
+  Option.map(
+    requestUrl(request),
+    (url) => `${url.origin}${cleanForwardedPrefix(request, url.origin)}`,
+  );
+
 /**
  * The full URL the client addressed, including a relay's `X-Forwarded-Prefix`
  * (for example `/e/<environmentId>`). Only for comparing against what the client
@@ -43,10 +77,7 @@ export const publicRequestUrl = (
   request: HttpServerRequest.HttpServerRequest,
 ): Option.Option<URL> =>
   Option.map(requestUrl(request), (url) => {
-    const forwardedPrefix = firstHeader(request.headers["x-forwarded-prefix"]);
-    const cleanPrefix = forwardedPrefix?.startsWith("/")
-      ? forwardedPrefix.replace(/\/+$/u, "")
-      : "";
+    const cleanPrefix = cleanForwardedPrefix(request, url.origin);
     if (
       cleanPrefix.length > 0 &&
       !url.pathname.startsWith(`${cleanPrefix}/`) &&

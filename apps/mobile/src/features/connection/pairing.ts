@@ -1,3 +1,4 @@
+import { extractRelayEnvironmentBasePath } from "@t3tools/shared/relayUrl";
 import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
@@ -66,9 +67,10 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
     const queryToken = parsed.searchParams.get("token");
     const code = hashToken || queryToken || "";
 
+    const relayBasePath = extractRelayEnvironmentBasePath(parsed.pathname);
     parsed.hash = "";
     parsed.search = "";
-    parsed.pathname = "/";
+    parsed.pathname = relayBasePath.length > 0 ? relayBasePath : "/";
     return { host: parsed.toString().replace(/\/$/, ""), code };
   } catch {
     return { host: trimmed, code: "" };

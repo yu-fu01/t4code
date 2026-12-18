@@ -389,6 +389,43 @@ describe("linkRequestTarget", () => {
     expect(linkRequestTarget({ url: "http://10.0.0.2:3874" }, [box, mini], null)).toEqual({
       kind: "address",
     });
+
+    // Two machines behind the same path-prefixed self-hosted relay stay distinct.
+    const relayLinux = {
+      ...box,
+      environmentId: EnvironmentId.make("environment-linux"),
+      label: "Linux",
+      urls: ["https://relay.example/e/environment-linux"],
+    } as const;
+    const relayMac = {
+      ...box,
+      environmentId: EnvironmentId.make("environment-mac"),
+      label: "Mac mini",
+      urls: ["https://relay.example/e/environment-mac"],
+    } as const;
+    expect(
+      linkRequestTarget(
+        { url: "https://relay.example/e/environment-mac/mcp" },
+        [relayLinux, relayMac],
+        null,
+      ),
+    ).toEqual({
+      kind: "machine",
+      environmentId: relayMac.environmentId,
+      label: "Mac mini",
+      urls: relayMac.urls,
+      linked: false,
+    });
+    expect(
+      linkRequestTarget(
+        { url: "https://relay.example/e/environment-other" },
+        [relayLinux, relayMac],
+        null,
+      ),
+    ).toEqual({ kind: "address" });
+    expect(linkRequestTargetName({ url: "https://relay.example/e/environment-mac/mcp" })).toBe(
+      "https://relay.example/e/environment-mac",
+    );
   });
 
   it("links the machine the agent named or the user picked, at the addresses this app has", () => {

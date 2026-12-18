@@ -16,7 +16,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { Tool, Toolkit } from "effect/ai";
 import {
   FetchHttpClient,
+  HttpBody,
   HttpClient,
+  HttpClientRequest,
   HttpServer,
   HttpServerRequest,
   HttpServerResponse,
@@ -634,6 +636,143 @@ it.effect(
         expect(
           yield* a.links.link({ url: b.url, pairingCode: renewal.credential, access: "auto" }),
         ).toMatchObject({ urls: [b.url] });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "links, calls, and unlinks distinct peers sharing one path-prefixed self-hosted relay",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const otherDescriptor = descriptorOf("environment-other", "Other");
+        const other = yield* serveApart(otherDescriptor);
+        const targets = new Map([
+          [box.environmentId, b.url],
+          [otherDescriptor.environmentId, other.url],
+        ]);
+        const relayBase = yield* serveRaw((request) =>
+          Effect.gen(function* () {
+            const parsed = new URL(request.url, "http://127.0.0.1");
+            const match = /^\/e\/([^/]+)(\/.*)?$/u.exec(parsed.pathname);
+            const envId = match?.[1] ? decodeURIComponent(match[1]) : undefined;
+            const targetBase = envId ? targets.get(envId as typeof box.environmentId) : undefined;
+            if (!match || !envId || !targetBase) {
+              return HttpServerResponse.empty({ status: 404 });
+            }
+            const innerPath = `${match[2] && match[2].length > 0 ? match[2] : "/"}${parsed.search}`;
+            const headers: Record<string, string> = {};
+            for (const [key, value] of Object.entries(request.headers)) {
+              if (
+                value !== undefined &&
+                key !== "host" &&
+                key !== "content-length" &&
+                key !== "x-forwarded-proto" &&
+                key !== "x-forwarded-host" &&
+                key !== "x-forwarded-prefix"
+              ) {
+                headers[key] = Array.isArray(value) ? value.join(", ") : value;
+              }
+            }
+            headers["x-forwarded-proto"] = "http";
+            headers["x-forwarded-host"] = request.headers.host ?? "127.0.0.1";
+            headers["x-forwarded-prefix"] = `/e/${encodeURIComponent(envId)}`;
+            const body =
+              request.method === "GET" || request.method === "HEAD"
+                ? undefined
+                : new Uint8Array(yield* request.arrayBuffer);
+            const upstreamReq = (
+              request.method === "POST"
+                ? HttpClientRequest.post(`${targetBase}${innerPath}`)
+                : HttpClientRequest.get(`${targetBase}${innerPath}`)
+            ).pipe(
+              HttpClientRequest.setHeaders(headers),
+              body === undefined
+                ? (req) => req
+                : HttpClientRequest.setBody(
+                    HttpBody.uint8Array(
+                      body,
+                      headers["content-type"] ?? "application/octet-stream",
+                    ),
+                  ),
+            );
+            const upstream = yield* HttpClient.execute(upstreamReq).pipe(
+              Effect.provide(FetchHttpClient.layer),
+              Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+            );
+            const responseBody = new Uint8Array(yield* upstream.arrayBuffer);
+            const responseHeaders: Record<string, string> = {};
+            for (const [key, value] of Object.entries(upstream.headers)) {
+              if (value !== undefined && key !== "transfer-encoding" && key !== "content-length") {
+                responseHeaders[key] = value;
+              }
+            }
+            return HttpServerResponse.uint8Array(responseBody, {
+              status: upstream.status,
+              headers: responseHeaders,
+            });
+          }).pipe(Effect.orDie),
+        );
+
+        const a = yield* makeA(laptop);
+        const boxRelayUrl = `${relayBase}/e/${encodeURIComponent(box.environmentId)}`;
+        const otherRelayUrl = `${relayBase}/e/${encodeURIComponent(otherDescriptor.environmentId)}`;
+
+        const boxPairing = yield* b.auth.issuePairingCredential({
+          access: "auto",
+          purpose: "peer-link",
+        });
+        const otherPairing = yield* other.auth.issuePairingCredential({
+          access: "read-only",
+          purpose: "peer-link",
+        });
+
+        const linkedBox = yield* a.links.link({
+          url: `${boxRelayUrl}/`,
+          pairingCode: boxPairing.credential,
+          access: "auto",
+          expectedEnvironmentId: box.environmentId,
+        });
+        const linkedOther = yield* a.links.link({
+          url: otherRelayUrl,
+          pairingCode: otherPairing.credential,
+          access: "read-only",
+          expectedEnvironmentId: otherDescriptor.environmentId,
+        });
+
+        expect(linkedBox.urls).toEqual([boxRelayUrl]);
+        expect(linkedOther.urls).toEqual([otherRelayUrl]);
+        expect(
+          (yield* a.links.list).map(({ environmentId, status, urls }) => [
+            environmentId,
+            status,
+            urls,
+          ]),
+        ).toEqual([
+          [box.environmentId, "reachable", [boxRelayUrl]],
+          [otherDescriptor.environmentId, "reachable", [otherRelayUrl]],
+        ]);
+
+        // Each link reaches its own peer's `/mcp` through the shared relay origin.
+        expect(yield* probe(a)).toEqual({ caller: "T4 Code · Laptop", modes: "auto/default" });
+        expect(
+          yield* a.peer.call({
+            environmentId: otherDescriptor.environmentId,
+            tool: "probe",
+            arguments: {},
+            limits: { runtimeMode: "full-access", interactionMode: "default" },
+            success: Probe,
+          }),
+        ).toEqual({ caller: "T4 Code · Laptop", modes: "approval-required/default" });
+
+        // Unlinking one revokes only its session on that peer.
+        expect(yield* a.links.unlink(box.environmentId)).toEqual({
+          removed: true,
+          endedThere: true,
+        });
+        expect(yield* linkedSessions(b)).toEqual([]);
+        expect((yield* linkedSessions(other)).length).toBe(1);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

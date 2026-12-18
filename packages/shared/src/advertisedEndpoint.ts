@@ -7,6 +7,8 @@ import type {
   AdvertisedEndpointStatus,
 } from "@t3tools/contracts";
 
+import { extractRelayEnvironmentBasePath } from "./relayUrl.ts";
+
 export interface CreateAdvertisedEndpointInput {
   readonly id: string;
   readonly label: string;
@@ -32,7 +34,8 @@ export function normalizeHttpBaseUrl(rawValue: string): string {
     throw new Error(`Endpoint must use HTTP or HTTPS. Received ${url.protocol}`);
   }
 
-  url.pathname = "/";
+  const relayBasePath = extractRelayEnvironmentBasePath(url.pathname);
+  url.pathname = relayBasePath.length > 0 ? relayBasePath : "/";
   url.search = "";
   url.hash = "";
   return url.toString();

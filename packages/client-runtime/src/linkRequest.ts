@@ -11,6 +11,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { normalizePeerBaseUrl } from "@t3tools/shared/relayUrl";
 import * as Option from "effect/Option";
 
 import {
@@ -66,14 +67,12 @@ const parsedUrl = (url: string) => {
   }
 };
 
-/** The http or https origin of an address: what the server links, and nothing else in it. */
-const originOf = (url: string) => {
-  const parsed = parsedUrl(url);
-  return parsed?.protocol === "http:" || parsed?.protocol === "https:" ? parsed.origin : undefined;
-};
+/** The http or https peer base URL of an address: what the server links, and nothing else in it. */
+const peerBaseUrlOf = (url: string) => normalizePeerBaseUrl(url) ?? undefined;
 
-/** Where a link to `address` sends its pairing code, which a username or path in it can hide. */
-export const linkDestination = (address: string): string => originOf(address) ?? address.trim();
+/** Where a link to `address` sends its pairing code, which a username or inner path in it can hide. */
+export const linkDestination = (address: string): string =>
+  peerBaseUrlOf(address) ?? address.trim();
 
 /** What the card calls the other environment: where the address asked for leads, never a name it answers with. */
 export const linkRequestTargetName = (
@@ -263,12 +262,12 @@ export function linkRequestTarget(
   choice: string | null,
   resolve: M = mFallback,
 ): LinkRequestTarget {
-  const asked = item.url === undefined ? undefined : originOf(item.url);
+  const asked = item.url === undefined ? undefined : peerBaseUrlOf(item.url);
   // Two machines on separate networks can share a private address.
   const [reached, ...others] =
     asked === undefined
       ? []
-      : machines.filter((machine) => machine.urls.some((url) => originOf(url) === asked));
+      : machines.filter((machine) => machine.urls.some((url) => peerBaseUrlOf(url) === asked));
   const chosen =
     item.url === undefined
       ? (item.environmentId ?? choice)

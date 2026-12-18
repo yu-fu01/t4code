@@ -148,8 +148,9 @@ export const layer = HttpApiBuilder.group(
             const hosted = authorization.success.client.peerLink
               ? Option.none()
               : yield* hostedApprovalUrl(urls.issuer, url.search);
+            const basePath = new URL(urls.issuer).pathname.replace(/\/+$/u, "");
             return HttpServerResponse.redirect(
-              Option.getOrElse(hosted, () => `${APPROVAL_PAGE_PATH}${url.search}`),
+              Option.getOrElse(hosted, () => `${basePath}${APPROVAL_PAGE_PATH}${url.search}`),
               { headers },
             );
           }

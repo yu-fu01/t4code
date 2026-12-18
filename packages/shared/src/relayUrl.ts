@@ -122,3 +122,28 @@ export function joinWsBaseUrlPath(wsBaseUrl: string, pathname = "/ws"): URL {
   }
   return url;
 }
+
+const RELAY_ENVIRONMENT_BASE_PATH_PATTERN = /^(\/(?:[^/]+\/)*?e\/[^/]+)(?:\/.*)?$/u;
+
+/**
+ * Extracts a self-hosted relay environment base path (e.g. `/e/<envId>` or
+ * `/relay/e/<envId>`) from a URL pathname, or `""` when the path is not a relay route.
+ */
+export function extractRelayEnvironmentBasePath(pathname: string): string {
+  const match = RELAY_ENVIRONMENT_BASE_PATH_PATTERN.exec(pathname);
+  return match?.[1] ?? "";
+}
+
+/**
+ * Normalizes a peer or environment address to its origin plus any self-hosted relay
+ * environment path (`/e/<envId>`), stripping credentials, query, hash, and inner paths.
+ */
+export function normalizePeerBaseUrl(value: string): string | null {
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return `${parsed.origin}${extractRelayEnvironmentBasePath(parsed.pathname)}`;
+  } catch {
+    return null;
+  }
+}

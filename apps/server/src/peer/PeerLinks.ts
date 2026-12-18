@@ -38,6 +38,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import { extractRelayEnvironmentBasePath } from "@t3tools/shared/relayUrl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -171,9 +172,10 @@ const failStorage = (cause: unknown) =>
   );
 
 /**
- * The base URL a peer is reached at, normalised to its origin. The pairing
- * code and then the link's token travel to it, so plain http is accepted only
- * where the network already encrypts: this machine, or a Tailscale address.
+ * The base URL a peer is reached at, normalised to its origin plus any
+ * self-hosted relay environment path (`/e/<envId>`). The pairing code and then
+ * the link's token travel to it, so plain http is accepted only where the
+ * network already encrypts: this machine, or a Tailscale address.
  */
 const peerOrigin = (url: string) => {
   const parsed = URL.parse(url);
@@ -186,6 +188,7 @@ const peerOrigin = (url: string) => {
       }),
     );
   }
+  const baseUrl = `${parsed.origin}${extractRelayEnvironmentBasePath(parsed.pathname)}`;
   if (
     parsed.protocol === "http:" &&
     !isLocalLoopbackHost(parsed.hostname) &&
@@ -194,11 +197,11 @@ const peerOrigin = (url: string) => {
     return Effect.fail(
       new PeerLinkError({
         reason: "unreachable",
-        message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
+        message: `${baseUrl} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
       }),
     );
   }
-  return Effect.succeed(parsed.origin);
+  return Effect.succeed(baseUrl);
 };
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */

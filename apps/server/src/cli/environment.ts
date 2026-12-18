@@ -26,6 +26,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { resolveServerEnvironmentLabel } from "../environment/ServerEnvironmentLabel.ts";
+import { normalizePeerBaseUrl } from "@t3tools/shared/relayUrl";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -129,15 +130,12 @@ const FAILURE_KIND_LABELS = {
 } as const;
 
 /**
- * How a result line names its entry: the address's origin, since a username,
- * password, path or query in it may be a credential and stdout is kept in logs.
+ * How a result line names its entry: the address's peer base URL, since a
+ * username, password, inner path or query in it may be a credential and stdout
+ * is kept in logs.
  */
-const linkBatchEntryName = (entry: { readonly line: number; readonly url: string }) => {
-  const parsed = URL.parse(entry.url);
-  return parsed !== null && (parsed.protocol === "https:" || parsed.protocol === "http:")
-    ? parsed.origin
-    : `line ${entry.line}`;
-};
+const linkBatchEntryName = (entry: { readonly line: number; readonly url: string }) =>
+  normalizePeerBaseUrl(entry.url) ?? `line ${entry.line}`;
 
 /** One `<url> <pairing-code>` per line; blank lines and `#` comments are skipped. */
 const parseLinkBatch = (text: string) =>

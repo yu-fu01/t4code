@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { extractRelayEnvironmentBasePath } from "./relayUrl.ts";
 import { parseUrl } from "./url.ts";
 
 const PAIRING_TOKEN_PARAM = "token";
@@ -76,6 +77,11 @@ export type RemotePairingTargetError = typeof RemotePairingTargetError.Type;
 const hasSupportedRemoteBackendProtocol = (url: URL): boolean =>
   SUPPORTED_REMOTE_BACKEND_PROTOCOLS.has(url.protocol);
 
+const normalizedEndpointPathname = (pathname: string): string => {
+  const relayBasePath = extractRelayEnvironmentBasePath(pathname);
+  return relayBasePath.length > 0 ? relayBasePath : "/";
+};
+
 const normalizeRemoteBaseUrl = (
   rawValue: string,
   source: RemoteBackendUrlInvalidError["source"],
@@ -101,7 +107,7 @@ const normalizeRemoteBaseUrl = (
       protocol: url.protocol,
     });
   }
-  url.pathname = "/";
+  url.pathname = normalizedEndpointPathname(url.pathname);
   url.search = "";
   url.hash = "";
   return url;
@@ -114,7 +120,7 @@ const toHttpBaseUrl = (url: URL): string => {
   } else if (next.protocol === "wss:") {
     next.protocol = "https:";
   }
-  next.pathname = "/";
+  next.pathname = normalizedEndpointPathname(next.pathname);
   next.search = "";
   next.hash = "";
   return next.toString();
@@ -127,7 +133,7 @@ const toWsBaseUrl = (url: URL): string => {
   } else if (next.protocol === "https:") {
     next.protocol = "wss:";
   }
-  next.pathname = "/";
+  next.pathname = normalizedEndpointPathname(next.pathname);
   next.search = "";
   next.hash = "";
   return next.toString();
