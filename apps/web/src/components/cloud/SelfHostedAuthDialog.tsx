@@ -2,7 +2,7 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { SelfHostedRelayRole, SelfHostedRelayUser } from "@t3tools/contracts/relay";
 import { isPlainHttpNonLocalUrl, parseRelayServerUrlInput } from "@t3tools/shared/relayUrl";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   KeyRoundIcon,
@@ -23,7 +23,6 @@ import {
   useSelfHostedAuth,
   useSelfHostedAuthDialogState,
 } from "../../cloud/selfHostedAuth";
-import { m } from "../../i18n/messages";
 import { T3ConnectUserProfilePage } from "../clerk/T3ConnectUserProfilePage";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -43,6 +42,7 @@ import { Separator } from "../ui/separator";
 
 function SignInForm() {
   const gt = useGT();
+  const m = useMessages();
   const auth = useSelfHostedAuth();
   const [serverUrl, setServerUrl] = useState(auth.lastServerUrl);
   const [username, setUsername] = useState("");
@@ -206,6 +206,7 @@ function SignInForm() {
 
 function SecurityTab() {
   const gt = useGT();
+  const m = useMessages();
   const auth = useSelfHostedAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -281,6 +282,7 @@ function SecurityTab() {
 
 function AdminUsersTab() {
   const gt = useGT();
+  const m = useMessages();
   const auth = useSelfHostedAuth();
   const [users, setUsers] = useState<ReadonlyArray<SelfHostedRelayUser>>([]);
   const [loading, setLoading] = useState(true);
@@ -325,7 +327,7 @@ function AdminUsersTab() {
     return () => {
       cancelled = true;
     };
-  }, [auth.accountKey, gt]);
+  }, [auth.accountKey, gt, m]);
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

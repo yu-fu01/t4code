@@ -9,7 +9,7 @@ import {
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 import { resolveUserMessagePresentation } from "./userMessage.ts";
 
 export interface StickyUserMessageAnchor {
@@ -119,7 +119,7 @@ export function resolveStickyUserMessage(
 
 export function formatStickyUserMessagePreview(
   message: StickyUserMessageInput,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): StickyUserMessagePreview | null {
   if (!isEligibleStickyUserMessage(message)) {
     return null;

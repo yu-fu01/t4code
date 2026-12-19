@@ -2,7 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import type { AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import {
   type Dispatch,
   type RefObject,
@@ -14,7 +14,6 @@ import {
 import { Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import {
   type DownloadedWorkspaceFile,
   downloadMimeTypeFromFilename,
@@ -85,31 +84,34 @@ export function buildWorkspaceDownloadResource(input: {
 
 type KeyedWorkspaceFileDownloadState = WorkspaceFileDownloadState & { readonly fileKey: string };
 
-async function runWorkspaceFileDownload(params: {
-  readonly environmentId: EnvironmentId;
-  readonly resource: AssetResource;
-  readonly fileName: string;
-  readonly fileKey: string;
-  readonly isApk: boolean;
-  readonly httpBaseUrl: string | null;
-  readonly controller: AbortController;
-  readonly openAfterDownload: boolean;
-  readonly createUrl: (
-    args: {
-      readonly environmentId: EnvironmentId;
-      readonly input: { readonly resource: AssetResource };
-    },
-    options: { readonly signal: AbortSignal },
-  ) => Promise<
-    | { readonly _tag: "Success"; readonly value: { readonly relativeUrl: string } }
-    | { readonly _tag: string }
-  >;
-  readonly gt: ReturnType<typeof useGT>;
-  readonly setRawState: Dispatch<SetStateAction<KeyedWorkspaceFileDownloadState>>;
-  readonly fileRef: RefObject<DownloadedWorkspaceFile | null>;
-  readonly savedUriRef: RefObject<string | null>;
-  readonly abortRef: RefObject<AbortController | null>;
-}): Promise<void> {
+async function runWorkspaceFileDownload(
+  gt: ReturnType<typeof useGT>,
+  params: {
+    readonly environmentId: EnvironmentId;
+    readonly resource: AssetResource;
+    readonly fileName: string;
+    readonly fileKey: string;
+    readonly isApk: boolean;
+    readonly httpBaseUrl: string | null;
+    readonly controller: AbortController;
+    readonly openAfterDownload: boolean;
+    readonly createUrl: (
+      args: {
+        readonly environmentId: EnvironmentId;
+        readonly input: { readonly resource: AssetResource };
+      },
+      options: { readonly signal: AbortSignal },
+    ) => Promise<
+      | { readonly _tag: "Success"; readonly value: { readonly relativeUrl: string } }
+      | { readonly _tag: string }
+    >;
+    readonly m: ReturnType<typeof useMessages>;
+    readonly setRawState: Dispatch<SetStateAction<KeyedWorkspaceFileDownloadState>>;
+    readonly fileRef: RefObject<DownloadedWorkspaceFile | null>;
+    readonly savedUriRef: RefObject<string | null>;
+    readonly abortRef: RefObject<AbortController | null>;
+  },
+): Promise<void> {
   const {
     environmentId,
     resource,
@@ -120,7 +122,7 @@ async function runWorkspaceFileDownload(params: {
     controller,
     openAfterDownload,
     createUrl,
-    gt,
+    m,
     setRawState,
     fileRef,
     savedUriRef,
@@ -192,7 +194,7 @@ async function runWorkspaceFileDownload(params: {
       } catch (error: unknown) {
         Dialog.alert(
           isApk ? gt`Could not start installer` : gt`Could not open file`,
-          nativeViewerErrorMessage(error),
+          nativeViewerErrorMessage(error, m),
         );
       }
     }
@@ -220,6 +222,7 @@ export function useWorkspaceFileDownload(input: {
   readonly expectedBytes?: number | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const connection = usePreparedConnection(input.environmentId);
   const httpBaseUrl = Option.isSome(connection) ? connection.value.httpBaseUrl : null;
   const createUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -274,7 +277,7 @@ export function useWorkspaceFileDownload(input: {
         isApk && Platform.OS === "android"
           ? gt`Could not start installer`
           : gt`Could not open file`,
-        nativeViewerErrorMessage(error),
+        nativeViewerErrorMessage(error, m),
       );
     }
   };
@@ -313,7 +316,7 @@ export function useWorkspaceFileDownload(input: {
       error: null,
     });
 
-    await runWorkspaceFileDownload({
+    await runWorkspaceFileDownload(gt, {
       environmentId: input.environmentId,
       resource,
       fileName,
@@ -323,7 +326,7 @@ export function useWorkspaceFileDownload(input: {
       controller,
       openAfterDownload: Boolean(options?.openAfterDownload),
       createUrl,
-      gt,
+      m,
       setRawState,
       fileRef,
       savedUriRef,

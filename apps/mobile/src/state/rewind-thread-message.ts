@@ -15,9 +15,8 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 
-import { m } from "../i18n/messages";
 import { importSentMessageContent } from "../lib/composerContextClipboard";
 import { removePersistedComposerAttachmentFile } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -59,6 +58,7 @@ export async function rewindThreadToMessage(input: {
     };
   }) => Promise<AtomCommandResult<unknown, unknown>>;
 }): Promise<ReadonlyArray<string>> {
+  const m = await getMessages();
   const { threadRef, turnCount, message } = input;
   const draftKey = scopedThreadKey(threadRef.environmentId, threadRef.threadId);
   const attachments = message.attachments ?? [];

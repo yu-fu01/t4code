@@ -5,10 +5,9 @@ import * as Application from "expo-application";
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import { AppState, Platform } from "react-native";
 
-import { m } from "../../i18n/messages";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -276,7 +275,9 @@ export async function fetchLatestAndroidRelease(
     }
   } else if (manifestResponse.status !== 404) {
     throw new Error(
-      m(msg`Could not check releases (${{ status: manifestResponse.status }}). Try again.`),
+      (await getMessages())(
+        msg`Could not check releases (${{ status: manifestResponse.status }}). Try again.`,
+      ),
     );
   }
 
@@ -288,7 +289,9 @@ export async function fetchLatestAndroidRelease(
   });
   if (!apiResponse.ok) {
     throw new Error(
-      m(msg`Could not check releases (${{ status: apiResponse.status }}). Try again.`),
+      (await getMessages())(
+        msg`Could not check releases (${{ status: apiResponse.status }}). Try again.`,
+      ),
     );
   }
   const releases = (await apiResponse.json()) as unknown;
@@ -488,7 +491,9 @@ export async function checkAndroidReleaseUpdate(
       const message =
         cause instanceof Error && cause.message.trim().length > 0
           ? cause.message
-          : m(msg("Could not check for updates. Check your connection and try again."));
+          : (await getMessages())(
+              msg("Could not check for updates. Check your connection and try again."),
+            );
       const next: AndroidReleaseUpdateState = {
         ...previous,
         status: "error",
@@ -509,6 +514,7 @@ export async function checkAndroidReleaseUpdate(
 }
 
 async function promptAndroidReleaseUpdate(release: AndroidReleaseInfo): Promise<void> {
+  const m = await getMessages();
   const Dialog = await import("../../components/ui/Dialog");
   const version = androidReleaseDisplayVersion(release);
   const summary = release.notes ? release.notes.replace(/\s+/g, " ").trim().slice(0, 220) : null;
@@ -630,7 +636,7 @@ export async function downloadAndInstallAndroidRelease(
       status: "error",
       availableRelease: release,
       downloadPercent: null,
-      error: m(msg("The update download URL is invalid.")),
+      error: (await getMessages())(msg("The update download URL is invalid.")),
     });
     return false;
   }
@@ -668,7 +674,11 @@ export async function downloadAndInstallAndroidRelease(
       const actualHash = await sha256File(downloaded.uri);
       if (actualHash !== null && actualHash.toLowerCase() !== release.sha256.toLowerCase()) {
         downloaded.remove();
-        throw new Error(m(msg("Downloaded APK failed SHA-256 verification. Please try again.")));
+        throw new Error(
+          (await getMessages())(
+            msg("Downloaded APK failed SHA-256 verification. Please try again."),
+          ),
+        );
       }
     }
 
@@ -691,7 +701,7 @@ export async function downloadAndInstallAndroidRelease(
     const message =
       cause instanceof Error && cause.message.trim().length > 0
         ? cause.message
-        : m(msg("Could not download or install the update. Try again."));
+        : (await getMessages())(msg("Could not download or install the update. Try again."));
     appAtomRegistry.set(androidReleaseUpdateAtom, {
       ...appAtomRegistry.get(androidReleaseUpdateAtom),
       status: "error",

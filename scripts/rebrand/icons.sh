@@ -140,6 +140,24 @@ EOF
     -filter Lanczos -resize 420x324! \
     -strip -define png:exclude-chunks=date,time "PNG32:$m/welcome-motion/mark.png"
 
+  if [[ -d "$m/welcome-motion/light" ]]; then
+    magick "$m/welcome-motion/mark.png" -colorspace Gray -colorspace sRGB -channel RGB -negate \
+      +level-colors "#101014","#a3aec9" +channel \
+      -strip -define png:exclude-chunks=date,time "PNG32:$m/welcome-motion/light/mark.png"
+
+    # Match WelcomeIntro at frame zero, including the 32pt rise and the leading spark.
+    for theme in light dark; do
+      layers="$m/welcome-motion"
+      background=black
+      if [[ "$theme" = light ]]; then layers="$layers/light"; background=white; fi
+      magick -size 1920x1140 "xc:$background" \
+        \( "$layers/horizon.jpg" -alpha set -channel A -evaluate multiply 0.28 +channel \) -geometry +0+96 -composite \
+        "$layers/mark.png" -geometry +750+342 -composite \
+        \( "$layers/spark.png" -resize 269x92! -channel A -evaluate multiply 0.6 +channel \) -geometry +481+767 -composite \
+        -depth 8 -strip -define png:exclude-chunks=date,time "$m/splash/welcome-$theme.png"
+    done
+  fi
+
   # Re-composite static welcome.jpg from the final-frame motion layers (640x380 * 3 = 1920x1140).
   # Matches packages/client-runtime/src/welcomeMotion.ts at ms = duration.
   magick "$m/welcome-motion/horizon.jpg" \
