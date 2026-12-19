@@ -32,6 +32,10 @@ on:
         description: Android (APK, arm64-v8a)
         type: boolean
         default: true
+      android_x86_64:
+        description: Include x86_64 libraries in the Android APK for emulators
+        type: boolean
+        default: false
       ios:
         description: iOS (unsigned IPA, re-sign before installing)
         type: boolean
@@ -57,6 +61,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  ANDROID_ABIS: ${{ inputs.android_x86_64 && 'arm64-v8a,x86_64' || 'arm64-v8a' }}
   T3CODE_RELAY_URL: ${{ vars.T4_RELAY_URL }}
   T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
 
@@ -221,7 +226,7 @@ jobs:
           compression-level: 0
 
   android:
-    name: Android arm64-v8a
+    name: Android APK
     if: inputs.android
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -286,12 +291,20 @@ jobs:
 
       - name: Build
         working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: ./gradlew assembleRelease "-PreactNativeArchitectures=$ANDROID_ABIS" --no-daemon
+
+      - name: Verify React Native libraries for each ABI
+        working-directory: apps/mobile/android/app/build/outputs/apk/release
+        run: |
+          IFS=, read -ra abis <<< "$ANDROID_ABIS"
+          for abi in "${abis[@]}"; do
+            unzip -tq ./*.apk "lib/$abi/libreactnative.so" "lib/$abi/libappmodules.so"
+          done
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: t4code-android-arm64-v8a
+          name: t4code-android-${{ env.ANDROID_ABIS }}
           path: apps/mobile/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -401,7 +414,7 @@ jobs:
           done
           apk_name=""
           for f in artifacts/**/*.apk; do
-            apk_name="T4-Code-$version-arm64-v8a.apk"
+            apk_name="T4-Code-$version-${ANDROID_ABIS//,/-}.apk"
             cp "$f" "out/$apk_name"
           done
           for f in artifacts/**/*.ipa; do cp "$f" "out/T4-Code-$version-unsigned.ipa"; done
