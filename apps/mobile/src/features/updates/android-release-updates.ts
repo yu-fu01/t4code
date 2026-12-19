@@ -183,6 +183,15 @@ function normalizeSha256(value: unknown): string | null {
   return str && SHA256_HEX_PATTERN.test(str) ? str.toLowerCase() : null;
 }
 
+const ANDROID_ABI =
+  Constants.expoConfig?.extra?.release?.androidAbi === "x86_64" ? "x86_64" : "arm64-v8a";
+const ANDROID_MANIFEST =
+  ANDROID_ABI === "x86_64" ? "android-latest-x86_64.json" : "android-latest.json";
+
+function matchesAndroidAbi(name: string): boolean {
+  return name.endsWith(`-${ANDROID_ABI}.apk`) || /-(universal|arm64-v8a-x86_64)\.apk$/i.test(name);
+}
+
 export function parseAndroidLatestManifest(
   raw: unknown,
   repository: string,
@@ -193,6 +202,7 @@ export function parseAndroidLatestManifest(
   const apkFileName = asNonEmptyString(data.apkFileName);
   const releaseVersion = asNonEmptyString(data.releaseVersion) ?? tag?.replace(/^v/, "") ?? null;
   if (!tag || !apkFileName || !releaseVersion) return null;
+  if (!matchesAndroidAbi(apkFileName)) return null;
 
   const fallbackApkUrl = `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(apkFileName)}`;
   const fallbackReleaseUrl = `https://github.com/${repository}/releases/tag/${encodeURIComponent(tag)}`;
@@ -240,11 +250,9 @@ function selectPreferredApkAsset(
     if (!name || !url || !name.toLowerCase().endsWith(".apk") || !isSafeHttpsUrl(url)) return [];
     return [{ name, url, size: asPositiveInteger(asset.size) }];
   });
-  if (apks.length === 0) return null;
   return (
-    apks.find((asset) => /arm64-v8a/i.test(asset.name)) ??
-    apks.find((asset) => /universal/i.test(asset.name)) ??
-    apks[0] ??
+    apks.find((asset) => asset.name.endsWith(`-${ANDROID_ABI}.apk`)) ??
+    apks.find((asset) => matchesAndroidAbi(asset.name)) ??
     null
   );
 }
@@ -260,7 +268,7 @@ export async function fetchLatestAndroidRelease(
   const repo = normalizeRepository(repository);
 
   // Fast path: public redirect avoids GitHub's anonymous REST API rate limit.
-  const manifestUrl = `https://github.com/${repo}/releases/latest/download/android-latest.json`;
+  const manifestUrl = `https://github.com/${repo}/releases/latest/download/${ANDROID_MANIFEST}`;
   const manifestResponse = await fetchImpl(manifestUrl, {
     signal: options.signal,
     headers: { Accept: "application/json" },
@@ -305,9 +313,7 @@ export async function fetchLatestAndroidRelease(
       ? (entry.assets as ReadonlyArray<GitHubReleaseAsset>)
       : [];
 
-    const manifestAsset = assets.find(
-      (asset) => asNonEmptyString(asset.name) === "android-latest.json",
-    );
+    const manifestAsset = assets.find((asset) => asNonEmptyString(asset.name) === ANDROID_MANIFEST);
     const manifestAssetUrl = asNonEmptyString(manifestAsset?.browser_download_url);
     if (manifestAssetUrl && isSafeHttpsUrl(manifestAssetUrl)) {
       const assetRes = await fetchImpl(manifestAssetUrl, {

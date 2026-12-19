@@ -507,6 +507,7 @@ const config: ExpoConfig = {
         repoEnv.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
         repoEnv.GITHUB_REPOSITORY?.trim() ||
         "yu-fu01/t4code",
+      androidAbi: repoEnv.T4_ANDROID_ABI,
       releaseVersion: repoEnv.T4_RELEASE_VERSION?.trim() || desktopPackageJson.version,
     },
     relay: {

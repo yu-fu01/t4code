@@ -51,17 +51,17 @@ T4 Code 的命令名、数据目录、端口、应用 ID、URL Scheme、Electron
 不想在本地配置编译环境的话，可以直接在 GitHub 上编译全部平台的安装包（fork 本仓库后同样可用）：
 
 1. 打开仓库的 **Actions → Build T4**，点击 **Run workflow**。
-2. 勾选需要的平台，macOS 再选择架构（`arm64` 对应 Apple Silicon，`x64` 对应 Intel）。在 x86_64 Android 模拟器上测试时，同时勾选 `android` 和 `android_x86_64`，生成兼容 ARM64 手机与 x86_64 模拟器的 APK。
+2. 勾选需要的平台，macOS 再选择架构（`arm64` 对应 Apple Silicon，`x64` 对应 Intel）。勾选 `android` 后，`android_arch` 默认选择 `both`，分别编译 ARM64 手机包和 x86_64 模拟器包。也可以只选 `arm64-v8a` 或 `x86_64`。
 3. 运行完成后，在运行详情页底部的 **Artifacts** 中下载（保留 30 天）。
 4. 勾选 **release** 时，编译成功后会自动把安装包发布到 **Releases**（标签默认 `v<版本号>`，可在 `release_tag` 中自定义；同名 Release 已存在时替换其中的文件）。
 
-| 平台    | 产物                       | 说明                                                                                                         |
-| ------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Linux   | `.AppImage`、`.deb`（x64） | 发布 `latest-linux.yml` 与 `.blockmap`，支持应用内检测并自动更新                                             |
-| Windows | `.exe` 安装包（x64）       | 不包含 WSL 运行时；发布 `latest.yml` 与 `.blockmap`，支持自动更新                                            |
-| macOS   | `.dmg`、`.zip`             | 未签名，首次打开需在“系统设置 → 隐私与安全性”中允许；可检测新版本并跳转手动下载                              |
-| Android | `.apk`（arm64-v8a）        | 发布 `android-latest.json` 与 `SHA256SUMS`，支持应用内检测、SHA-256 校验与安装；未配置签名密钥时使用调试密钥 |
-| iOS     | 未签名 `.ipa`              | 需用自己的 Apple ID 通过 Sideloadly、AltStore 等工具重新签名后安装                                           |
+| 平台    | 产物                       | 说明                                                                                                      |
+| ------- | -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Linux   | `.AppImage`、`.deb`（x64） | 发布 `latest-linux.yml` 与 `.blockmap`，支持应用内检测并自动更新                                          |
+| Windows | `.exe` 安装包（x64）       | 不包含 WSL 运行时；发布 `latest.yml` 与 `.blockmap`，支持自动更新                                         |
+| macOS   | `.dmg`、`.zip`             | 未签名，首次打开需在“系统设置 → 隐私与安全性”中允许；可检测新版本并跳转手动下载                           |
+| Android | `.apk`（按架构分包）       | ARM64 使用 `android-latest.json`，x86_64 使用 `android-latest-x86_64.json`。两包均支持 SHA-256 校验与安装 |
+| iOS     | 未签名 `.ipa`              | 需用自己的 Apple ID 通过 Sideloadly、AltStore 等工具重新签名后安装                                        |
 
 桌面端和 iOS 安装包均未签名。可选配置（仓库的 **Settings → Secrets and variables → Actions**）：
 
@@ -164,10 +164,14 @@ vp run dist:desktop:win:x64      # Windows NSIS 安装包
 
 ```sh
 cd apps/mobile
-APP_VARIANT=production EXPO_NO_GIT_STATUS=1 npx expo prebuild --clean --platform android
+export APP_VARIANT=production EXPO_NO_GIT_STATUS=1
+npx expo prebuild --clean --platform android
 cd android
-./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
-# 产物：app/build/outputs/apk/release/app-release.apk
+for abi in arm64-v8a x86_64; do
+  export T4_ANDROID_ABI="$abi"
+  ./gradlew assembleRelease "-PreactNativeArchitectures=$abi" || exit 1
+  cp app/build/outputs/apk/release/app-release.apk "../T4-Code-$abi.apk" || exit 1
+done
 ```
 
 `APP_VARIANT` 可选 `development`、`preview`、`production`，三者包名不同，可以同时安装。更多说明见 [apps/mobile/README.md](./apps/mobile/README.md)。
