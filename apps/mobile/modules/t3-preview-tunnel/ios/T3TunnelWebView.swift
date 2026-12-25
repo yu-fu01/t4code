@@ -36,6 +36,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private func attachWebView() {
     guard webView == nil, let proxyPort, let environmentId else { return }
     let configuration = WKWebViewConfiguration()
+    configuration.ignoresViewportScaleLimits = true
     configuration.websiteDataStore = T3EnvironmentProxy.forEnvironment(environmentId)
       .store(proxyPort: proxyPort)
     let webView = WKWebView(frame: bounds, configuration: configuration)
@@ -152,8 +153,10 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     )
     let offset = min(max(scrollView.contentOffset.y, top), bottom)
     defer { lastOffsetY = offset }
-    // WebKit's own offset changes while loading aren't the user scrolling.
-    let userScrolling = scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
+    // WebKit's own offset changes while loading or zooming aren't the user scrolling.
+    let userScrolling =
+      !scrollView.isZooming && !scrollView.isZoomBouncing
+      && (scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating)
     if userScrolling { scrolledDistance = max(0, scrolledDistance + offset - lastOffsetY) }
     if offset <= top + 1 { scrolledDistance = 0 }
     let y = scrolledDistance

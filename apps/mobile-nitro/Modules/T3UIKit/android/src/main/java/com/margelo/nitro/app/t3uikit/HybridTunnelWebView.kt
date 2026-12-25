@@ -99,7 +99,7 @@ private constructor(
   }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 private class TunnelWebViewHost(context: Context) : FrameLayout(context) {
   var onAccessRequest: ((String) -> Unit)? = null
   var onNavigationChange: ((TunnelNavigation) -> Unit)? = null
@@ -139,6 +139,17 @@ private class TunnelWebViewHost(context: Context) : FrameLayout(context) {
     }
     wv.settings.javaScriptEnabled = true
     wv.settings.domStorageEnabled = true
+    wv.settings.setSupportZoom(true)
+    wv.settings.builtInZoomControls = true
+    wv.settings.displayZoomControls = false
+    wv.settings.useWideViewPort = true
+    wv.settings.loadWithOverviewMode = true
+    wv.setOnTouchListener { view, event ->
+      if (event.pointerCount > 1) {
+        view.parent?.requestDisallowInterceptTouchEvent(true)
+      }
+      false
+    }
     wv.webViewClient = object : WebViewClient() {
       override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
         lastFailedUrl = null

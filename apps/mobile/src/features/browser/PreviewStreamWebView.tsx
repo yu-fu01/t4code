@@ -392,7 +392,11 @@ function PreviewStreamDocumentView({
           source={source}
           originWhitelist={["*"]}
           scrollEnabled={false}
+          nestedScrollEnabled
           bounces={false}
+          scalesPageToFit={false}
+          setBuiltInZoomControls={false}
+          setDisplayZoomControls={false}
           mixedContentMode="always"
           allowUniversalAccessFromFileURLs
           contentInsetAdjustmentBehavior="never"

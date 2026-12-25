@@ -1,4 +1,17 @@
 import {
+  applyPreviewPan,
+  applyPreviewPinch,
+  clampPreviewTransform,
+  IDENTITY_PREVIEW_TRANSFORM,
+  mapClientPointToPreviewPage,
+  mapPreviewPagePointToStage,
+  MIN_PREVIEW_ZOOM,
+  previewTransformCss,
+  settlePreviewTransform,
+  type PreviewTouchPoint,
+  type PreviewViewportTransform,
+} from "@t3tools/client-runtime/preview/preview-viewport-zoom";
+import {
   createPreviewFramePainter,
   createPreviewStreamClient,
   previewStreamModifiers,
@@ -73,6 +86,8 @@ export function start(configuration: PreviewStreamConfiguration) {
   const { interactive } = configuration;
   document.body.style.background = configuration.background;
   const container = document.createElement("div");
+  const stage = document.createElement("div");
+  stage.className = "preview-stage";
   const canvas = document.createElement("canvas");
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", configuration.labels.page);
@@ -80,7 +95,8 @@ export function start(configuration: PreviewStreamConfiguration) {
   agentCursor.className = "agent-cursor";
   agentCursor.setAttribute("aria-hidden", "true");
   agentCursor.innerHTML = AGENT_CURSOR_SVG;
-  container.append(canvas, agentCursor);
+  stage.append(canvas, agentCursor);
+  container.append(stage);
   const input = document.createElement("textarea");
   input.setAttribute("aria-label", configuration.labels.pageInput);
   input.autocapitalize = "off";
@@ -119,10 +135,23 @@ export function start(configuration: PreviewStreamConfiguration) {
     readonly time: number;
   } | null = null;
   let keySent = false;
+  let transform: PreviewViewportTransform = IDENTITY_PREVIEW_TRANSFORM;
+  let paintedFrame: { readonly width: number; readonly height: number } | null = null;
+  const activeTouches = new Map<number, PreviewTouchPoint>();
+  let pinch: {
+    idA: number;
+    idB: number;
+    prevA: PreviewTouchPoint;
+    prevB: PreviewTouchPoint;
+  } | null = null;
   let touch: {
-    start: PointerEvent;
-    last: PointerEvent;
-    panning: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    mode: "pending" | "pan" | "scroll";
+    startedWithControl: boolean;
   } | null = null;
   let lastTap: {
     time: number;
@@ -132,12 +161,40 @@ export function start(configuration: PreviewStreamConfiguration) {
     button: MouseInput["button"];
   } | null = null;
 
+  const currentFrameSize = () =>
+    canvas.width > 0 && canvas.height > 0 ? { width: canvas.width, height: canvas.height } : null;
+  const applyTransform = (next: PreviewViewportTransform) => {
+    if (
+      transform.scale === next.scale &&
+      transform.translateX === next.translateX &&
+      transform.translateY === next.translateY
+    ) {
+      return;
+    }
+    transform = next;
+    stage.style.transform = previewTransformCss(next);
+  };
+  const reclampTransform = () => {
+    if (transform.scale <= MIN_PREVIEW_ZOOM) return;
+    applyTransform(
+      clampPreviewTransform(transform, container.getBoundingClientRect(), currentFrameSize()),
+    );
+  };
+
   const reportStatus = (status: "connecting" | "streaming") => {
     streaming = status === "streaming";
     post({ type: "status", status });
   };
   const painter = createPreviewFramePainter(canvas, () => {
     if (!streaming && !stopped) reportStatus("streaming");
+    if (
+      canvas.width > 0 &&
+      canvas.height > 0 &&
+      (paintedFrame?.width !== canvas.width || paintedFrame.height !== canvas.height)
+    ) {
+      paintedFrame = { width: canvas.width, height: canvas.height };
+      reclampTransform();
+    }
     sendPictureInPictureFrame();
   });
   const send = (message: PreviewStreamInput) => client?.send(message) ?? false;
@@ -148,7 +205,8 @@ export function start(configuration: PreviewStreamConfiguration) {
     pendingWheel = pendingMouse = null;
     mouseButtons = 0;
     Object.assign(mouseClicks, { left: 1, middle: 1, right: 1, none: 1 });
-    probe = probeCache = touch = lastTap = null;
+    probe = probeCache = lastTap = null;
+    if (touch?.mode === "scroll") touch.mode = "pan";
     keySent = false;
     input.value = SENTINEL;
     input.disabled = true;
@@ -252,6 +310,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     if (!client?.setFrameCap(cap.width, cap.height)) connect();
   };
   const observer = new ResizeObserver(() => {
+    reclampTransform();
     if (resizeTimer !== null) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(measure, size === null ? 0 : RESIZE_DEBOUNCE_MS);
   });
@@ -263,6 +322,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     if (!visualViewport) return;
     container.style.top = `${visualViewport.offsetTop}px`;
     container.style.height = `${visualViewport.height}px`;
+    reclampTransform();
   };
   if (interactive) {
     visualViewport?.addEventListener("resize", followVisualViewport);
@@ -273,13 +333,16 @@ export function start(configuration: PreviewStreamConfiguration) {
   const showAgentCursor = (pointer: PreviewStreamPointer) => {
     if (!viewport || canvas.width === 0 || canvas.height === 0 || control?.controller === "you")
       return;
-    const box = { width: canvas.clientWidth, height: canvas.clientHeight };
-    const fit = Math.min(box.width / canvas.width, box.height / canvas.height);
-    const width = canvas.width * fit;
-    const height = canvas.height * fit;
-    const left = (box.width - width) / 2 + (pointer.x * width) / viewport.width;
-    const top = (box.height - height) / 2 + (pointer.y * height) / viewport.height;
-    agentCursor.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    const rect = container.getBoundingClientRect();
+    const point = mapPreviewPagePointToStage(
+      pointer.x,
+      pointer.y,
+      { width: rect.width || canvas.clientWidth, height: rect.height || canvas.clientHeight },
+      { width: canvas.width, height: canvas.height },
+      viewport,
+    );
+    if (!point) return;
+    agentCursor.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
     agentCursor.style.opacity = "1";
     if (pointer.phase === "click") {
       agentCursor.querySelector(".ping")?.remove();
@@ -296,21 +359,15 @@ export function start(configuration: PreviewStreamConfiguration) {
   const pagePoint = (clientX: number, clientY: number, clamp: boolean) => {
     if (!viewport || canvas.width === 0 || canvas.height === 0 || control?.controller !== "you")
       return null;
-    const rect = canvas.getBoundingClientRect();
-    const fit = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-    const width = canvas.width * fit;
-    const height = canvas.height * fit;
-    if (!(width > 0 && height > 0)) return null;
-    const scale = viewport.width / width;
-    const x = (clientX - rect.left - (rect.width - width) / 2) * scale;
-    const y = (clientY - rect.top - (rect.height - height) / 2) * (viewport.height / height);
-    const inside = x >= 0 && y >= 0 && x <= viewport.width && y <= viewport.height;
-    if (!inside && !clamp) return null;
-    return {
-      x: Math.min(Math.max(x, 0), viewport.width),
-      y: Math.min(Math.max(y, 0), viewport.height),
-      scale,
-    };
+    return mapClientPointToPreviewPage(
+      clientX,
+      clientY,
+      container.getBoundingClientRect(),
+      { width: canvas.width, height: canvas.height },
+      viewport,
+      transform,
+      clamp,
+    );
   };
 
   let scrolled = 0;
@@ -375,14 +432,33 @@ export function start(configuration: PreviewStreamConfiguration) {
     clickCount,
     modifiers: previewStreamModifiers(event),
   });
+  const capturePointer = (pointerId: number) => {
+    try {
+      container.setPointerCapture?.(pointerId);
+    } catch {}
+  };
+  const startPinchFromActiveTouches = () => {
+    const entries = [...activeTouches.entries()];
+    const first = entries[0];
+    const second = entries[1];
+    if (!first || !second) {
+      pinch = null;
+      return;
+    }
+    pinch = {
+      idA: first[0],
+      idB: second[0],
+      prevA: first[1],
+      prevB: second[1],
+    };
+  };
   const onPointerDown = (event: PointerEvent) => {
-    if (control?.controller !== "you") return;
-    if (!event.isPrimary) return;
-    event.preventDefault();
     if (event.pointerType !== "touch") {
+      if (control?.controller !== "you" || !event.isPrimary) return;
+      event.preventDefault();
       const point = pagePoint(event.clientX, event.clientY, false);
       if (!point) return;
-      canvas.setPointerCapture(event.pointerId);
+      capturePointer(event.pointerId);
       input.focus({ preventScroll: true });
       flushMouse();
       flushWheel();
@@ -392,30 +468,57 @@ export function start(configuration: PreviewStreamConfiguration) {
       send(mouseInput(event, point, "down", button));
       return;
     }
-    touch = { start: event, last: event, panning: false };
-    const point = pagePoint(event.clientX, event.clientY, false);
-    if (!point) {
-      probe = null;
+    event.preventDefault();
+    capturePointer(event.pointerId);
+    activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (activeTouches.size === 1) {
+      const hasControl = control?.controller === "you";
+      touch = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        mode: "pending",
+        startedWithControl: hasControl,
+      };
+      if (!hasControl) {
+        probe = null;
+        return;
+      }
+      const point = pagePoint(event.clientX, event.clientY, false);
+      if (!point) {
+        probe = null;
+        return;
+      }
+      const cached = probeCache;
+      const reuse =
+        cached !== null &&
+        performance.now() - cached.time < PROBE_REUSE_MS &&
+        Math.hypot(event.clientX - cached.clientX, event.clientY - cached.clientY) <=
+          PROBE_REUSE_PX;
+      probe = {
+        x: point.x,
+        y: point.y,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        editable: reuse ? cached.editable : null,
+        end: "touching",
+      };
+      send({ type: "probe", x: point.x, y: point.y });
       return;
     }
-    const cached = probeCache;
-    const reuse =
-      cached !== null &&
-      performance.now() - cached.time < PROBE_REUSE_MS &&
-      Math.hypot(event.clientX - cached.clientX, event.clientY - cached.clientY) <= PROBE_REUSE_PX;
-    probe = {
-      x: point.x,
-      y: point.y,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      editable: reuse ? cached.editable : null,
-      end: "touching",
-    };
-    send({ type: "probe", x: point.x, y: point.y });
+    // Entering a multi-touch pinch: cancel any pending tap or queued remote wheel.
+    if (probe) probe.end = "panned";
+    touch = null;
+    if (wheelFrame !== null) cancelAnimationFrame(wheelFrame);
+    wheelFrame = null;
+    pendingWheel = null;
+    if (!pinch) startPinchFromActiveTouches();
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (control?.controller !== "you") return;
     if (event.pointerType !== "touch") {
+      if (control?.controller !== "you") return;
       const point = pagePoint(event.clientX, event.clientY, mouseButtons !== 0);
       if (!point) return;
       // Chorded presses and releases arrive as pointermove while another button is held.
@@ -444,24 +547,68 @@ export function start(configuration: PreviewStreamConfiguration) {
       mouseFrame ??= requestAnimationFrame(flushMouse);
       return;
     }
-    if (!touch || touch.start.pointerId !== event.pointerId) return;
-    if (
-      !touch.panning &&
-      Math.hypot(event.clientX - touch.start.clientX, event.clientY - touch.start.clientY) <
-        TAP_SLOP_PX
-    ) {
+    if (!activeTouches.has(event.pointerId)) return;
+    activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch) {
+      const currA = activeTouches.get(pinch.idA);
+      const currB = activeTouches.get(pinch.idB);
+      if (!currA || !currB) return;
+      applyTransform(
+        applyPreviewPinch(
+          transform,
+          pinch.prevA,
+          pinch.prevB,
+          currA,
+          currB,
+          container.getBoundingClientRect(),
+          currentFrameSize(),
+        ),
+      );
+      pinch.prevA = currA;
+      pinch.prevB = currB;
       return;
     }
-    touch.panning = true;
-    const point = pagePoint(event.clientX, event.clientY, true);
-    if (point) {
-      queueWheel(
-        point,
-        (touch.last.clientX - event.clientX) * point.scale,
-        (touch.last.clientY - event.clientY) * point.scale,
-      );
+    if (!touch || touch.pointerId !== event.pointerId) return;
+    if (touch.mode === "pending") {
+      if (Math.hypot(event.clientX - touch.startX, event.clientY - touch.startY) < TAP_SLOP_PX) {
+        return;
+      }
+      if (probe) probe.end = "panned";
+      touch.mode =
+        transform.scale > MIN_PREVIEW_ZOOM
+          ? "pan"
+          : control?.controller === "you"
+            ? "scroll"
+            : "pan";
     }
-    touch.last = event;
+    if (touch.mode === "pan") {
+      if (transform.scale > MIN_PREVIEW_ZOOM) {
+        applyTransform(
+          applyPreviewPan(
+            transform,
+            event.clientX - touch.lastX,
+            event.clientY - touch.lastY,
+            container.getBoundingClientRect(),
+            currentFrameSize(),
+          ),
+        );
+      }
+      touch.lastX = event.clientX;
+      touch.lastY = event.clientY;
+      return;
+    }
+    if (control?.controller === "you") {
+      const point = pagePoint(event.clientX, event.clientY, true);
+      if (point) {
+        queueWheel(
+          point,
+          (touch.lastX - event.clientX) * point.scale,
+          (touch.lastY - event.clientY) * point.scale,
+        );
+      }
+    }
+    touch.lastX = event.clientX;
+    touch.lastY = event.clientY;
   };
   const releaseMouse = (event: PointerEvent, cancelled: boolean) => {
     let buttons = mouseButtons;
@@ -484,11 +631,51 @@ export function start(configuration: PreviewStreamConfiguration) {
       releaseMouse(event, cancelled);
       return;
     }
+    if (!activeTouches.has(event.pointerId)) return;
+    activeTouches.delete(event.pointerId);
+    if (pinch) {
+      if (activeTouches.size >= 2) {
+        if (event.pointerId === pinch.idA || event.pointerId === pinch.idB) {
+          startPinchFromActiveTouches();
+        }
+        return;
+      }
+      pinch = null;
+      const remaining = activeTouches.entries().next().value;
+      if (remaining) {
+        // Keep the remaining finger panning smoothly without triggering a tap or remote scroll.
+        touch = {
+          pointerId: remaining[0],
+          startX: remaining[1].x,
+          startY: remaining[1].y,
+          lastX: remaining[1].x,
+          lastY: remaining[1].y,
+          mode: "pan",
+          startedWithControl: false,
+        };
+        return;
+      }
+      touch = null;
+      applyTransform(
+        settlePreviewTransform(transform, container.getBoundingClientRect(), currentFrameSize()),
+      );
+      return;
+    }
     const ended = touch;
-    if (!ended || ended.start.pointerId !== event.pointerId) return;
+    if (!ended || ended.pointerId !== event.pointerId) return;
     touch = null;
+    if (activeTouches.size === 0) {
+      applyTransform(
+        settlePreviewTransform(transform, container.getBoundingClientRect(), currentFrameSize()),
+      );
+    }
     const answered = probe;
-    if (cancelled || ended.panning) {
+    if (
+      cancelled ||
+      ended.mode !== "pending" ||
+      !ended.startedWithControl ||
+      control?.controller !== "you"
+    ) {
       if (answered) answered.end = "panned";
       return;
     }
@@ -584,17 +771,24 @@ export function start(configuration: PreviewStreamConfiguration) {
   };
   const onBlur = () => {
     probe = null;
+    activeTouches.clear();
+    pinch = null;
+    touch = null;
+    applyTransform(
+      settlePreviewTransform(transform, container.getBoundingClientRect(), currentFrameSize()),
+    );
   };
 
   if (interactive) {
     window.addEventListener("blur", onBlur);
-    canvas.addEventListener("pointerdown", onPointerDown);
-    canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", onPointerEnd);
-    canvas.addEventListener("pointercancel", onPointerEnd);
-    canvas.addEventListener("wheel", onWheel, { passive: false });
-    canvas.addEventListener("mousedown", preventDefault);
-    canvas.addEventListener("contextmenu", preventDefault);
+    container.addEventListener("pointerdown", onPointerDown);
+    container.addEventListener("pointermove", onPointerMove);
+    container.addEventListener("pointerup", onPointerEnd);
+    container.addEventListener("pointercancel", onPointerEnd);
+    container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("mousedown", preventDefault);
+    container.addEventListener("contextmenu", preventDefault);
+    container.addEventListener("gesturestart", preventDefault);
     input.addEventListener("keydown", (event) => onKey("down", event));
     input.addEventListener("keyup", (event) => onKey("up", event));
     input.addEventListener("input", onInput);
@@ -699,6 +893,10 @@ export function start(configuration: PreviewStreamConfiguration) {
       if (wheelFrame !== null) cancelAnimationFrame(wheelFrame);
       if (mouseFrame !== null) cancelAnimationFrame(mouseFrame);
       if (agentCursorTimer !== null) clearTimeout(agentCursorTimer);
+      activeTouches.clear();
+      pinch = null;
+      touch = null;
+      applyTransform(IDENTITY_PREVIEW_TRANSFORM);
       painter.stop();
       client?.stop();
       client = null;

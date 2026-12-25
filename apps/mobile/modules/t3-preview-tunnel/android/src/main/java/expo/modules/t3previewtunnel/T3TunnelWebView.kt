@@ -29,7 +29,7 @@ import kotlin.math.abs
  * environment gets its own WebView profile, so one environment's localhost cookies and storage
  * never reach another's.
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   override val shouldUseAndroidLayout = true
 
@@ -62,6 +62,17 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
     WebViewCompat.setProfile(webView, profile)
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true
+    webView.settings.setSupportZoom(true)
+    webView.settings.builtInZoomControls = true
+    webView.settings.displayZoomControls = false
+    webView.settings.useWideViewPort = true
+    webView.settings.loadWithOverviewMode = true
+    webView.setOnTouchListener { view, event ->
+      if (event.pointerCount > 1) {
+        view.parent?.requestDisallowInterceptTouchEvent(true)
+      }
+      false
+    }
     webView.webViewClient = object : WebViewClient() {
       override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = report(true)
 

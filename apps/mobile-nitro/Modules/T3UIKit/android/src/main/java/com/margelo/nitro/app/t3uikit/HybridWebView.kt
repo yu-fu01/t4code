@@ -118,9 +118,15 @@ private constructor(
     }
   }
 
-  @SuppressLint("SetJavaScriptEnabled")
+  @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
   private fun configureWebView() {
     webView.setBackgroundColor(Color.TRANSPARENT)
+    webView.setOnTouchListener { view, event ->
+      if (event.pointerCount > 1) {
+        view.parent?.requestDisallowInterceptTouchEvent(true)
+      }
+      false
+    }
     webView.settings.apply {
       javaScriptEnabled = this@HybridWebView.javaScriptEnabled
       domStorageEnabled = true

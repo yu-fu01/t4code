@@ -60,7 +60,11 @@ export function previewStreamDocument(
 <style>
   html, body { height: 100%; overflow: hidden; }
   body { margin: 0; }
-  body > div { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+  body > div {
+    position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .preview-stage { position: absolute; inset: 0; transform-origin: 0 0; }
   canvas, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   video { pointer-events: none; }

@@ -120,6 +120,10 @@
       "types": "./src/preview/serverBrowserStream.ts",
       "default": "./src/preview/serverBrowserStream.ts"
     },
+    "./preview/preview-viewport-zoom": {
+      "types": "./src/preview/previewViewportZoom.ts",
+      "default": "./src/preview/previewViewportZoom.ts"
+    },
     "./worktree-setup": {
       "types": "./src/worktreeSetup.ts",
       "default": "./src/worktreeSetup.ts"
