@@ -167,7 +167,8 @@ function observeInbox(
 export function useThreadList(input: {
   readonly threads: LayoutInput["threads"];
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentIds?: ReadonlyArray<EnvironmentId> | undefined;
   readonly projectRefs: LayoutInput["projectRefs"];
   readonly searchQuery: string;
   /** Threads that match the search by content, keyed like `threadSearchMatchKey`. */
@@ -270,16 +271,25 @@ export function useThreadList(input: {
     activeReorderDisabled,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+  const effectiveEnvironmentIds = useMemo(
+    () =>
+      input.environmentIds !== undefined
+        ? input.environmentIds
+        : input.environmentId != null
+          ? [input.environmentId]
+          : [],
+    [input.environmentId, input.environmentIds],
+  );
   const scopes = useMemo(
     () =>
       resolveOlderSettledScopes({
         environmentIds:
-          input.environmentId === null
+          effectiveEnvironmentIds.length === 0
             ? [...input.settlementEnvironmentIds]
-            : [input.environmentId],
+            : effectiveEnvironmentIds.filter((id) => input.settlementEnvironmentIds.has(id)),
         projectRefs: input.projectRefs,
       }),
-    [input.environmentId, input.projectRefs, input.settlementEnvironmentIds],
+    [effectiveEnvironmentIds, input.projectRefs, input.settlementEnvironmentIds],
   );
   const olderSettledShelf = useOlderSettledShelf({
     scopes,
@@ -293,7 +303,7 @@ export function useThreadList(input: {
       buildThreadListItems({
         pendingOrder: input.pendingOrder,
         threads: threads.filter((thread) => thread.archivedAt === null),
-        environmentId: input.environmentId,
+        environmentIds: effectiveEnvironmentIds,
         projectRefs: input.projectRefs,
         searchQuery: input.searchQuery,
         matchedThreadKeys: new Set(input.searchMatches.keys()),
@@ -331,7 +341,7 @@ export function useThreadList(input: {
     [
       input.pendingOrder,
       threads,
-      input.environmentId,
+      effectiveEnvironmentIds,
       input.projectRefs,
       input.searchQuery,
       input.searchMatches,
@@ -360,6 +370,8 @@ export function useThreadList(input: {
   );
   const contentOnlyThreadKeys = useKeySet([...layout.contentOnlyThreadKeys].sort().join("\n"));
   const pendingTasks = useMemo(() => {
+    const allowedEnvironmentIds =
+      effectiveEnvironmentIds.length === 0 ? null : new Set(effectiveEnvironmentIds);
     const scopedProjectKeys =
       input.projectRefs == null
         ? null
@@ -369,14 +381,14 @@ export function useThreadList(input: {
     const searchQuery = input.searchQuery.trim().toLocaleLowerCase();
     return input.pendingTasks.filter(
       (pendingTask) =>
-        (input.environmentId === null || pendingTask.environmentId === input.environmentId) &&
+        (allowedEnvironmentIds === null || allowedEnvironmentIds.has(pendingTask.environmentId)) &&
         (scopedProjectKeys === null ||
           scopedProjectKeys.has(
             scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
           )) &&
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
-  }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
+  }, [input.projectRefs, input.searchQuery, input.pendingTasks, effectiveEnvironmentIds]);
   const visibleReorderMask = visibleReorderSupportMask(
     layout.items,
     input.pinReorderEnvironmentIds,
@@ -436,26 +448,26 @@ export function useThreadListProjectFolders(input: {
   readonly enabled: boolean;
   readonly projectScopes: ReadonlyArray<HomeProjectScope>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly filterScope: HomeProjectScope | null;
+  readonly filterScopes: ReadonlyArray<HomeProjectScope>;
   readonly collapsedKeys: ReadonlySet<string>;
   readonly selectedThreadKey: string | null;
 }) {
-  const { enabled, projectScopes, threads, filterScope, collapsedKeys, selectedThreadKey } = input;
+  const { enabled, projectScopes, threads, filterScopes, collapsedKeys, selectedThreadKey } = input;
   const [showAllKeys, setShowAllKeys] = useState<ReadonlySet<string>>(() => new Set());
   const scopeByKey = useMemo(() => {
     if (!enabled) return EMPTY_PROJECT_SCOPES;
-    const scopes = filterScope !== null ? [filterScope] : projectScopes;
+    const scopes = filterScopes.length > 0 ? filterScopes : projectScopes;
     return new Map(scopes.map((scope) => [scope.key, scope] as const));
-  }, [enabled, projectScopes, filterScope]);
+  }, [enabled, projectScopes, filterScopes]);
   const projectFolders = useMemo((): ThreadListProjectFolders | null => {
     if (!enabled) return null;
-    const scopes = buildBoringProjectFolderScopes({ projectScopes, threads, filterScope });
+    const scopes = buildBoringProjectFolderScopes({ projectScopes, threads, filterScopes });
     return {
-      groups: toProjectFolderGroups(scopes, filterScope !== null),
+      groups: toProjectFolderGroups(scopes, filterScopes.length > 0),
       collapsedKeys,
       showAllKeys,
     };
-  }, [enabled, projectScopes, threads, filterScope, collapsedKeys, showAllKeys]);
+  }, [enabled, projectScopes, threads, filterScopes, collapsedKeys, showAllKeys]);
   const selectedThread =
     selectedThreadKey === null
       ? undefined

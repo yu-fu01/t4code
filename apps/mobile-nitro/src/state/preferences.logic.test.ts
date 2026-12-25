@@ -61,7 +61,10 @@ describe("decodePreferences", () => {
       composerEnterBehavior: "newline",
       projectGroupingMode: "repository_path",
       sidebarThreadGroupTint: true,
-      threadListFilters: { environmentId: null, projectKey: "repo:github.com/t3/code" },
+      threadListFilters: {
+        environmentIds: [EnvironmentId.make("env-1"), EnvironmentId.make("env-2")],
+        projectKeys: ["repo:github.com/t3/code", "repo:github.com/t3/docs"],
+      },
       threadSearchHistory: ["flaky deploy", "sidebar"],
       pullRequestListFilters: {
         environmentId: null,
@@ -145,6 +148,29 @@ describe("decodePreferences", () => {
       usageLimitsShowUsed: true,
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);
+  });
+
+  it("migrates legacy single-select threadListFilters into arrays", () => {
+    expect(
+      decodePreferences(
+        JSON.stringify({
+          threadListFilters: {
+            environmentId: "env-1",
+            projectKey: "repo:github.com/t3/code",
+          },
+        }),
+      ).threadListFilters,
+    ).toEqual({
+      environmentIds: [EnvironmentId.make("env-1")],
+      projectKeys: ["repo:github.com/t3/code"],
+    });
+    expect(
+      decodePreferences(
+        JSON.stringify({
+          threadListFilters: { environmentId: null, projectKey: null },
+        }),
+      ).threadListFilters,
+    ).toEqual({ environmentIds: [], projectKeys: [] });
   });
 });
 

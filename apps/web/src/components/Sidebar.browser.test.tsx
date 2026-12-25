@@ -212,6 +212,65 @@ it("hides and restores an environment's threads and drafts from the project pick
   await expect.element(draft).toBeInTheDocument();
 });
 
+it("allows selecting multiple projects with normal clicks when All projects is unchecked", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const ui = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
+  const web = project("web");
+  const api = project("api");
+  const docs = project("docs");
+  vi.mocked(useProjects).mockReturnValue([web, api, docs]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    threadShell(web.id, 0),
+    threadShell(api.id, 1),
+    threadShell(docs.id, 2),
+  ]);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+
+  await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
+  const popup = page.getByRole("listbox", { name: "Projects" });
+  await expect.element(popup).toBeVisible();
+
+  await popup.getByRole("option", { name: "web" }).click();
+  await vi.waitFor(() =>
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(["local:/projects/web"]),
+  );
+  await expect.element(popup).toBeVisible();
+
+  await popup.getByRole("option", { name: "api" }).click();
+  await vi.waitFor(() =>
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
+      "local:/projects/web",
+      "local:/projects/api",
+    ]),
+  );
+  await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+  await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+  await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
+
+  await popup.getByRole("option", { name: "web" }).click();
+  await vi.waitFor(() =>
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(["local:/projects/api"]),
+  );
+
+  // Unchecking the last selected project falls back to All projects.
+  await popup.getByRole("option", { name: "api" }).click();
+  await vi.waitFor(() => expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]));
+  await expect.element(screen.getByText("Thread 2").first()).toBeInTheDocument();
+});
+
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
 describe("sidebar numbered jumps", () => {
   it("numbers the unsent draft at the top before the threads below it", async () => {

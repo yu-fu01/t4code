@@ -40,6 +40,12 @@ export type VisibleThreadListThread = Pick<
 
 export interface FilterVisibleThreadListOptions {
   readonly environmentId?: EnvironmentId | null | undefined;
+  /** Empty or omitted includes all environments. */
+  readonly environmentIds?:
+    | ReadonlySet<EnvironmentId>
+    | ReadonlyArray<EnvironmentId>
+    | null
+    | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
 }
@@ -92,6 +98,16 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
 ): T[] {
   const delegatedUnderParent = options.delegatedUnderParent ?? EMPTY_KEYS;
   const environmentId = options.environmentId ?? null;
+  const allowedEnvironmentIds: ReadonlySet<EnvironmentId> | null =
+    options.environmentIds == null
+      ? null
+      : Array.isArray(options.environmentIds)
+        ? options.environmentIds.length > 0
+          ? new Set(options.environmentIds)
+          : null
+        : (options.environmentIds as ReadonlySet<EnvironmentId>).size > 0
+          ? (options.environmentIds as ReadonlySet<EnvironmentId>)
+          : null;
   const scopedProjectKeys = options.scopedProjectKeys ?? null;
   const listed = threads.filter(
     (thread) =>
@@ -101,6 +117,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
         thread.lineage,
         delegatedUnderParent,
       ) &&
+      (allowedEnvironmentIds === null || allowedEnvironmentIds.has(thread.environmentId)) &&
       (environmentId === null || thread.environmentId === environmentId) &&
       (scopedProjectKeys === null ||
         scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
@@ -168,6 +185,11 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly threads: readonly T[];
   readonly now: string;
   readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentIds?:
+    | ReadonlySet<EnvironmentId>
+    | ReadonlyArray<EnvironmentId>
+    | null
+    | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
   /** Settled threads with queued offline outbox messages stay out of Settled. */
@@ -202,6 +224,7 @@ export function partitionThreadList<T extends PartitionableThread>(
 ): ThreadListPartition<T> {
   const visibleThreads = filterVisibleThreadListThreads(input.threads, {
     environmentId: input.environmentId,
+    environmentIds: input.environmentIds,
     scopedProjectKeys: input.scopedProjectKeys,
     delegatedUnderParent: input.delegatedUnderParent,
   });

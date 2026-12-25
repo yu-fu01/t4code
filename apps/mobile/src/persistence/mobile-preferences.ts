@@ -65,10 +65,42 @@ const isIssueSavedView = Schema.is(IssueSavedView);
 const isHostPressureDismissal = Schema.is(HostPressureDismissal);
 
 const ThreadListFilters = Schema.Struct({
-  environmentId: Schema.NullOr(EnvironmentId),
-  projectKey: Schema.NullOr(Schema.String),
+  environmentIds: Schema.Array(EnvironmentId),
+  projectKeys: Schema.Array(Schema.String),
 });
 export type ThreadListFilters = typeof ThreadListFilters.Type;
+
+const isEnvironmentId = Schema.is(EnvironmentId);
+
+function decodeThreadListFilters(value: unknown): ThreadListFilters | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (
+    !("environmentIds" in record) &&
+    !("projectKeys" in record) &&
+    !("environmentId" in record) &&
+    !("projectKey" in record)
+  ) {
+    return undefined;
+  }
+  const environmentIds = Array.isArray(record.environmentIds)
+    ? [...new Set(record.environmentIds.filter(isEnvironmentId))]
+    : isEnvironmentId(record.environmentId)
+      ? [record.environmentId]
+      : [];
+  const projectKeys = Array.isArray(record.projectKeys)
+    ? [
+        ...new Set(
+          record.projectKeys.filter(
+            (key): key is string => typeof key === "string" && key.length > 0,
+          ),
+        ),
+      ]
+    : typeof record.projectKey === "string" && record.projectKey.length > 0
+      ? [record.projectKey]
+      : [];
+  return { environmentIds, projectKeys };
+}
 
 const PullRequestListPreferences = Schema.Struct({
   environmentId: Schema.NullOr(Schema.String),
@@ -122,7 +154,6 @@ const PullRequestActivityVisibility = Schema.Struct({
 });
 export type PullRequestActivityVisibility = typeof PullRequestActivityVisibility.Type;
 
-const isThreadListFilters = Schema.is(ThreadListFilters);
 const isPullRequestActivityVisibility = Schema.is(PullRequestActivityVisibility);
 const isWorkspaceSelections = Schema.is(WorkspaceSelections);
 const isPullRequestListPreferences = Schema.is(PullRequestListPreferences);
@@ -574,8 +605,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.threadListToggledGroups)) {
     preferences.threadListToggledGroups = uniqueKeys(parsed.threadListToggledGroups);
   }
-  if (isThreadListFilters(parsed.threadListFilters)) {
-    preferences.threadListFilters = parsed.threadListFilters;
+  const threadListFilters = decodeThreadListFilters(parsed.threadListFilters);
+  if (threadListFilters !== undefined) {
+    preferences.threadListFilters = threadListFilters;
   }
   if (Array.isArray(parsed.threadSearchHistory)) {
     preferences.threadSearchHistory = readSearchQueryHistory(parsed.threadSearchHistory);

@@ -45,16 +45,49 @@ function getProjectSortTimestamp(
         Number.NEGATIVE_INFINITY);
 }
 
+/**
+ * Toggles one value in a multi-select filter list where `[]` means "All".
+ * Passing `null` resets to `[]` ("All"); unchecking the last selected item also returns `[]`.
+ */
+export function toggleFilterSelection<T extends string>(
+  current: ReadonlyArray<T>,
+  value: T | null,
+): ReadonlyArray<T> {
+  if (value === null) return [];
+  return current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+}
+
+function toEnvironmentIdSet(
+  environmentIds: ReadonlyArray<EnvironmentId> | ReadonlySet<EnvironmentId> | null | undefined,
+): ReadonlySet<EnvironmentId> | null {
+  if (environmentIds == null) return null;
+  if (Array.isArray(environmentIds)) {
+    return environmentIds.length > 0 ? new Set(environmentIds) : null;
+  }
+  const set = environmentIds as ReadonlySet<EnvironmentId>;
+  return set.size > 0 ? set : null;
+}
+
 export function buildHomeProjectScopes(
   input: {
     readonly projects: ReadonlyArray<EnvironmentProject>;
-    readonly environmentId: EnvironmentId | null;
+    readonly environmentId?: EnvironmentId | null | undefined;
+    /** Empty or omitted includes all environments. */
+    readonly environmentIds?:
+      | ReadonlyArray<EnvironmentId>
+      | ReadonlySet<EnvironmentId>
+      | null
+      | undefined;
     readonly projectGroupingMode: SidebarProjectGroupingMode;
   },
   resolve: M = mSource,
 ): ReadonlyArray<HomeProjectScope> {
+  const allowedEnvironmentIds = toEnvironmentIdSet(input.environmentIds);
+  const environmentId = input.environmentId ?? null;
   const projects = input.projects.filter(
-    (project) => input.environmentId === null || project.environmentId === input.environmentId,
+    (project) =>
+      (allowedEnvironmentIds === null || allowedEnvironmentIds.has(project.environmentId)) &&
+      (environmentId === null || project.environmentId === environmentId),
   );
   return buildProjectGroups(
     {
@@ -93,40 +126,35 @@ export function homeProjectIconFallbacksByKey(scopes: ReadonlyArray<HomeProjectS
   );
 }
 
-/** The scope the thread list's project filter shows; an archived or unknown key shows all projects. */
-export function resolveHomeProjectFilterScope(
+/** The scopes the thread list's project filter shows; unknown or archived keys are ignored and an empty result shows all projects. */
+export function resolveHomeProjectFilterScopes(
   scopes: ReadonlyArray<HomeProjectScope>,
   projects: ReadonlyArray<EnvironmentProject>,
   options: {
-    readonly selectedProjectKey: string | null;
+    readonly selectedProjectKeys: ReadonlyArray<string>;
     readonly projectGroupingMode: SidebarProjectGroupingMode;
   },
-): HomeProjectScope | null {
-  // A legacy per-environment scratch key resolves here; the stored value is only
-  // rewritten when the user picks a filter.
-  const key = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, {
-    sidebarProjectGroupingMode: options.projectGroupingMode,
-    sidebarProjectGroupingOverrides: {},
-  });
-  return pickableProjectGroups(scopes).find((scope) => scope.key === key) ?? null;
-}
-
-export function findHomeProjectScope(
-  scopes: ReadonlyArray<HomeProjectScope>,
-  key: string | null,
-): HomeProjectScope | null {
-  if (key === null) {
-    return null;
-  }
-  return (
-    scopes.find((scope) => scope.key === key) ??
-    scopes.find((scope) =>
-      scope.projectRefs.some(
-        (projectRef) => projectKey(projectRef.environmentId, projectRef.projectId) === key,
-      ),
-    ) ??
-    null
+): ReadonlyArray<HomeProjectScope> {
+  if (options.selectedProjectKeys.length === 0) return [];
+  const pickableByKey = new Map(
+    pickableProjectGroups(scopes).map((scope) => [scope.key, scope] as const),
   );
+  const resolved: HomeProjectScope[] = [];
+  const seen = new Set<string>();
+  for (const rawKey of options.selectedProjectKeys) {
+    // A legacy per-environment scratch key resolves here; the stored value is only
+    // rewritten when the user picks a filter.
+    const key = resolveScratchProjectScopeKey(rawKey, projects, {
+      sidebarProjectGroupingMode: options.projectGroupingMode,
+      sidebarProjectGroupingOverrides: {},
+    });
+    if (key === null || seen.has(key)) continue;
+    const scope = pickableByKey.get(key);
+    if (scope === undefined) continue;
+    seen.add(key);
+    resolved.push(scope);
+  }
+  return resolved;
 }
 
 export function sortHomeProjectScopes(input: {
@@ -197,9 +225,24 @@ export function sortHomeProjectScopes(input: {
 export function buildBoringProjectFolderScopes(input: {
   readonly projectScopes: ReadonlyArray<HomeProjectScope>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly filterScope: HomeProjectScope | null;
+  readonly filterScope?: HomeProjectScope | null;
+  readonly filterScopes?: ReadonlyArray<HomeProjectScope>;
 }): ReadonlyArray<HomeProjectScope> {
-  if (input.filterScope !== null) return [input.filterScope];
+  const selected =
+    input.filterScopes && input.filterScopes.length > 0
+      ? input.filterScopes
+      : input.filterScope != null
+        ? [input.filterScope]
+        : null;
+  if (selected !== null) {
+    if (selected.length === 1) return selected;
+    return sortHomeProjectScopes({
+      scopes: selected,
+      threads: input.threads,
+      pendingTasks: [],
+      projectSortOrder: "updated_at",
+    });
+  }
   const sorted = sortHomeProjectScopes({
     scopes: input.projectScopes,
     threads: input.threads,

@@ -57,7 +57,9 @@ function sameFilter(a: NavigationFilter, b: NavigationFilter): boolean {
     a.title === b.title &&
     a.group === b.group &&
     a.on === b.on &&
-    a.subtitle === b.subtitle
+    a.subtitle === b.subtitle &&
+    a.systemImage === b.systemImage &&
+    a.keepsMenuOpen === b.keepsMenuOpen
   );
 }
 
@@ -434,10 +436,16 @@ export function useSearchField(): SearchField {
   return field;
 }
 
-/** One exclusive section of a filter menu, typed by its values. */
+/** One section of a filter menu, typed by its values. */
 export type FilterGroup = {
   readonly items: ReadonlyArray<NavigationFilter>;
   readonly select: (id: string) => boolean;
+  /** Optional chip label override (e.g. "2 environments" when multiple items are selected). */
+  readonly label?: string;
+  /** Highlights the chip when a narrowing filter is active. */
+  readonly active?: boolean;
+  /** Optional chip selection icon override (`undefined` hides any per-item icon). */
+  readonly selectionIcon?: string | undefined;
 };
 
 export function filterGroup<Value extends string>(
@@ -463,6 +471,71 @@ export function filterGroup<Value extends string>(
       const option = options.find((candidate) => id(candidate.value) === chosen);
       if (option === undefined) return false;
       onSelect(option.value);
+      return true;
+    },
+  };
+}
+
+/** Multi-select filter group with an "All" reset option (`selectedValues.length === 0`). */
+export function multiFilterGroup<Value extends string>(input: {
+  readonly title: string;
+  readonly allLabel: string;
+  readonly options: ReadonlyArray<{
+    readonly value: Value;
+    readonly label: string;
+    readonly systemImage?: string;
+  }>;
+  readonly selectedValues: ReadonlyArray<Value>;
+  readonly multipleLabel: (count: number) => string;
+  readonly onToggle: (value: Value | null) => void;
+  /** Keeps the native menu open when toggling individual items after "All" is unchecked. */
+  readonly keepMenuOpen?: boolean;
+}): FilterGroup {
+  const allId = `${input.title}:all`;
+  const id = (value: string) => `${input.title}:${value}`;
+  const selectedSet = new Set(input.selectedValues);
+  const isAll = selectedSet.size === 0;
+  const selectedOptions = input.options.filter((option) => selectedSet.has(option.value));
+  const label =
+    selectedOptions.length === 0
+      ? input.allLabel
+      : selectedOptions.length === 1
+        ? selectedOptions[0]!.label
+        : input.multipleLabel(selectedOptions.length);
+  return {
+    label,
+    active: selectedOptions.length > 0,
+    selectionIcon: selectedOptions.length === 1 ? selectedOptions[0]!.systemImage : undefined,
+    items: [
+      {
+        id: allId,
+        title: input.allLabel,
+        group: input.title,
+        on: isAll,
+      },
+      ...input.options.map((option) => {
+        const checked = selectedSet.has(option.value);
+        // Leave closing behavior when transitioning out of or back into "All" so checkmarks stay in sync.
+        const keepsMenuOpen =
+          input.keepMenuOpen === true && !isAll && !(selectedSet.size === 1 && checked);
+        return {
+          id: id(option.value),
+          title: option.label,
+          ...(option.systemImage === undefined ? {} : { systemImage: option.systemImage }),
+          group: input.title,
+          on: checked,
+          ...(keepsMenuOpen ? { keepsMenuOpen: true } : {}),
+        };
+      }),
+    ],
+    select: (chosen) => {
+      if (chosen === allId) {
+        input.onToggle(null);
+        return true;
+      }
+      const option = input.options.find((candidate) => id(candidate.value) === chosen);
+      if (option === undefined) return false;
+      input.onToggle(option.value);
       return true;
     },
   };

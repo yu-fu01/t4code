@@ -1,3 +1,4 @@
+import { toggleFilterSelection } from "@t3tools/client-runtime/state/home-project-scopes";
 import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -10,8 +11,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { HomeProjectSortOrder } from "./homeThreadList";
 
 export interface HomeListOptions {
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
+  readonly selectedEnvironmentIds: ReadonlyArray<EnvironmentId>;
+  readonly selectedProjectKeys: ReadonlyArray<string>;
   readonly projectSortOrder: HomeProjectSortOrder;
 }
 
@@ -19,10 +20,14 @@ export interface ResolvedHomeListOptions extends HomeListOptions {
   readonly projectGroupingMode: SidebarProjectGroupingMode;
 }
 
+function sameStringArray(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
 function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
   return {
-    selectedEnvironmentId: filters?.environmentId ?? null,
-    selectedProjectKey: filters?.projectKey ?? null,
+    selectedEnvironmentIds: filters?.environmentIds ?? [],
+    selectedProjectKeys: filters?.projectKeys ?? [],
     projectSortOrder:
       DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
         ? "updated_at"
@@ -30,9 +35,13 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
   };
 }
 
+type HomeListOptionsUpdate =
+  | Partial<HomeListOptions>
+  | ((current: HomeListOptions) => Partial<HomeListOptions>);
+
 interface HomeListOptionsContextValue {
   readonly options: HomeListOptions;
-  readonly updateOptions: (patch: Partial<HomeListOptions>) => void;
+  readonly updateOptions: (update: HomeListOptionsUpdate) => void;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
 }
 
@@ -52,18 +61,19 @@ export function HomeListOptionsProvider({
   const savePreferences = useAtomCommand(saveMobilePreferences);
   // Only the scope persists; the sort order is per session. Updates read the
   // registry, so several in one event each build on the last and save it.
-  const updateOptions = (patch: Partial<HomeListOptions>) => {
+  const updateOptions = (update: HomeListOptionsUpdate) => {
     const current = registry.get(optionsAtom);
+    const patch = typeof update === "function" ? update(current) : update;
     const next = { ...current, ...patch };
     registry.set(optionsAtom, next);
     if (
-      next.selectedEnvironmentId !== current.selectedEnvironmentId ||
-      next.selectedProjectKey !== current.selectedProjectKey
+      !sameStringArray(next.selectedEnvironmentIds, current.selectedEnvironmentIds) ||
+      !sameStringArray(next.selectedProjectKeys, current.selectedProjectKeys)
     ) {
       void savePreferences({
         threadListFilters: {
-          environmentId: next.selectedEnvironmentId,
-          projectKey: next.selectedProjectKey,
+          environmentIds: next.selectedEnvironmentIds,
+          projectKeys: next.selectedProjectKeys,
         },
       });
     }
@@ -78,34 +88,52 @@ export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<Environm
   const options = shared?.options ?? localOptions;
   const updateOptions =
     shared?.updateOptions ??
-    ((patch: Partial<HomeListOptions>) => setLocalOptions((current) => ({ ...current, ...patch })));
-  const selectedEnvironmentId =
-    options.selectedEnvironmentId !== null &&
-    availableEnvironmentIds.has(options.selectedEnvironmentId)
-      ? options.selectedEnvironmentId
-      : null;
-  const availableOptions =
-    selectedEnvironmentId === options.selectedEnvironmentId
-      ? options
-      : { ...options, selectedEnvironmentId };
+    ((update: HomeListOptionsUpdate) =>
+      setLocalOptions((current) => ({
+        ...current,
+        ...(typeof update === "function" ? update(current) : update),
+      })));
+  const selectedEnvironmentIds = options.selectedEnvironmentIds.filter((id) =>
+    availableEnvironmentIds.has(id),
+  );
+  const availableOptions = sameStringArray(selectedEnvironmentIds, options.selectedEnvironmentIds)
+    ? options
+    : { ...options, selectedEnvironmentIds };
   const resolvedOptions: ResolvedHomeListOptions = {
     ...availableOptions,
     projectGroupingMode: shared?.projectGroupingMode ?? "repository",
   };
 
-  const setSelectedEnvironmentId = (value: EnvironmentId | null) => {
-    updateOptions({ selectedEnvironmentId: value });
+  const toggleSelectedEnvironmentId = (value: EnvironmentId | null) => {
+    updateOptions((current) => ({
+      selectedEnvironmentIds: toggleFilterSelection(
+        current.selectedEnvironmentIds.filter((id) => availableEnvironmentIds.has(id)),
+        value,
+      ),
+    }));
   };
-  const setSelectedProjectKey = (value: string | null) => {
-    updateOptions({ selectedProjectKey: value });
+  const toggleSelectedProjectKey = (
+    value: string | null,
+    resolveCurrentKeys?: (keys: ReadonlyArray<string>) => ReadonlyArray<string>,
+  ) => {
+    updateOptions((current) => {
+      const resolved = resolveCurrentKeys
+        ? resolveCurrentKeys(current.selectedProjectKeys)
+        : current.selectedProjectKeys;
+      return { selectedProjectKeys: toggleFilterSelection(resolved, value) };
+    });
+  };
+  const resetFilters = () => {
+    updateOptions({ selectedEnvironmentIds: [], selectedProjectKeys: [] });
   };
   const setProjectSortOrder = (value: HomeProjectSortOrder) => {
     updateOptions({ projectSortOrder: value });
   };
   return {
     options: resolvedOptions,
-    setSelectedEnvironmentId,
-    setSelectedProjectKey,
+    toggleSelectedEnvironmentId,
+    toggleSelectedProjectKey,
+    resetFilters,
     setProjectSortOrder,
   } as const;
 }

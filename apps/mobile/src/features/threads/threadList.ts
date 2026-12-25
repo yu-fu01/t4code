@@ -685,7 +685,12 @@ const sortSettledThreadsReusingLast = createMemoizedSettledThreadSorter<Environm
 export function buildThreadListItems(input: {
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentIds?:
+    | ReadonlySet<EnvironmentId>
+    | ReadonlyArray<EnvironmentId>
+    | null
+    | undefined;
   readonly projectRefs?: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;
@@ -734,6 +739,7 @@ export function buildThreadListItems(input: {
     threads: input.threads,
     now,
     environmentId: input.environmentId,
+    environmentIds: input.environmentIds,
     scopedProjectKeys,
     delegatedUnderParent: input.delegatedUnderParent,
     queuedThreadKeys: input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined,

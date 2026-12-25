@@ -210,9 +210,9 @@ export function SidebarProjectScopeMenu({
     }
     if (key === ALL_PROJECTS_SCOPE_VALUE) {
       onSetProjectScopeKeys([]);
-    } else {
-      onSetProjectScopeKeys([key]);
+      return;
     }
+    onToggleProjectScopeKey(key);
   };
 
   const listExtraData = {
@@ -253,19 +253,20 @@ export function SidebarProjectScopeMenu({
           suppressNextScopeChangeRef.current = false;
           return;
         }
-        if (!key) return;
+        // Pressing the sole selected item passes `key = null` in Base UI single-value mode.
+        const targetKey = key ?? (eventDetails.reason === "item-press" ? selectedKey : null);
+        if (!targetKey) return;
         if (
-          key !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
-          key !== ALL_PROJECTS_SCOPE_VALUE &&
-          eventDetails.event instanceof MouseEvent &&
-          eventDetails.event.shiftKey
+          targetKey !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
+          targetKey !== ALL_PROJECTS_SCOPE_VALUE &&
+          eventDetails.event instanceof MouseEvent
         ) {
           // Canceling skips Base UI's commit, which would freeze the search query, and its close.
           eventDetails.cancel();
-          onToggleProjectScopeKey(key);
+          onToggleProjectScopeKey(targetKey);
           return;
         }
-        commitKeySelection(key);
+        commitKeySelection(targetKey);
       }}
     >
       <ComboboxTrigger

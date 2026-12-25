@@ -226,9 +226,10 @@ export type IssueSavedView = typeof IssueSavedView.Type;
 
 /** The Chats list's environment and project filters, as apps/mobile saves them. */
 const ThreadListFilters = Schema.Struct({
-  environmentId: Schema.NullOr(EnvironmentId),
-  projectKey: Schema.NullOr(Schema.String),
+  environmentIds: Schema.Array(EnvironmentId),
+  projectKeys: Schema.Array(Schema.String),
 });
+type ThreadListFilters = typeof ThreadListFilters.Type;
 
 const ThreadProjectRef = Schema.Struct({
   environmentId: Schema.NonEmptyString,
@@ -331,7 +332,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   reviewDefaultSection: "branch-range",
   composerEnterBehavior: "send",
   projectGroupingMode: "repository",
-  threadListFilters: { environmentId: null, projectKey: null },
+  threadListFilters: { environmentIds: [], projectKeys: [] },
   threadSearchHistory: [],
   pullRequestListFilters: { environmentId: null, controls: {} },
   pullRequestMergeMethod: null,
@@ -428,6 +429,25 @@ function decodeUniqueKeys(value: unknown, fallback: ReadonlyArray<string>): Read
   ];
 }
 
+function decodeThreadListFilters(value: unknown): ThreadListFilters {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return DEFAULT_PREFERENCES.threadListFilters;
+  }
+  const record = value as Record<string, unknown>;
+  const isEnvironmentId = cachedSchemaIs(EnvironmentId);
+  const environmentIds = Array.isArray(record.environmentIds)
+    ? [...new Set(record.environmentIds.filter(isEnvironmentId))]
+    : isEnvironmentId(record.environmentId)
+      ? [record.environmentId]
+      : [];
+  const projectKeys = Array.isArray(record.projectKeys)
+    ? decodeUniqueKeys(record.projectKeys, [])
+    : typeof record.projectKey === "string" && record.projectKey.length > 0
+      ? [record.projectKey]
+      : [];
+  return { environmentIds, projectKeys };
+}
+
 /** Reads a saved preferences file, keeping each valid field and defaulting the rest. */
 export function decodePreferences(raw: string | undefined): Preferences {
   const parsed = raw === undefined ? Option.none() : decodeJson(raw);
@@ -483,11 +503,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.projectGroupingMode,
       DEFAULT_PREFERENCES.projectGroupingMode,
     ),
-    threadListFilters: fieldOr(
-      ThreadListFilters,
-      record.threadListFilters,
-      DEFAULT_PREFERENCES.threadListFilters,
-    ),
+    threadListFilters: decodeThreadListFilters(record.threadListFilters),
     threadSearchHistory: readSearchQueryHistory(record.threadSearchHistory),
     pullRequestListFilters: fieldOr(
       PullRequestListPreferences,

@@ -4,7 +4,11 @@ import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
 } from "@t3tools/client-runtime/state/home-project-scopes";
-import type { ComposerContextRecord, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ComposerContextRecord,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type { FaviconColorScheme } from "@t3tools/shared/projectFaviconColorScheme";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Equal from "effect/Equal";
@@ -33,24 +37,28 @@ const projectGroupingModeAtom = Atom.make((get) => {
     : DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS.sidebarProjectGroupingMode;
 }).pipe(Atom.withLabel("mobile-project-grouping-mode"));
 
-// The thread list's per-checkout fallbacks for one environment filter, shared so chips match its rows.
-const projectIconFallbacksByKeyAtom = Atom.family((environmentId: EnvironmentId | null) =>
+// The thread list's per-checkout fallbacks for an environment filter set, shared so chips match its rows.
+const projectIconFallbacksByKeyAtom = Atom.family((environmentFilterKey: string) =>
   Atom.make((get) => {
+    const environmentIds =
+      environmentFilterKey === ""
+        ? []
+        : environmentFilterKey.split("\0").map((id) => EnvironmentId.make(id));
     return homeProjectIconFallbacksByKey(
       buildHomeProjectScopes({
         projects: get(environmentProjects.projectsAtom),
-        environmentId,
+        environmentIds,
         projectGroupingMode: get(projectGroupingModeAtom),
       }),
     );
-  }).pipe(Atom.withLabel(`mobile-project-icon-fallbacks:${environmentId ?? "all"}`)),
+  }).pipe(Atom.withLabel(`mobile-project-icon-fallbacks:${environmentFilterKey || "all"}`)),
 );
 
 const threadListEnvironmentFilterAtom = Atom.make((get) => {
   const preferences = get(mobilePreferencesAtom);
   return AsyncResult.isSuccess(preferences)
-    ? (preferences.value.threadListFilters?.environmentId ?? null)
-    : null;
+    ? (preferences.value.threadListFilters?.environmentIds ?? [])
+    : [];
 }).pipe(Atom.withLabel("mobile-thread-list-environment-filter"));
 
 const threadProjectChipIconAtom = Atom.family((ref: ScopedThreadRef) =>
@@ -76,9 +84,10 @@ const threadProjectChipIconAtom = Atom.family((ref: ScopedThreadRef) =>
       : null;
     if (!project) return null;
     const filter = get(threadListEnvironmentFilterAtom);
-    const fallbacks = get(
-      projectIconFallbacksByKeyAtom(filter === project.environmentId ? filter : null),
-    ).get(`${project.environmentId}:${project.id}`);
+    const filterKey = filter.includes(project.environmentId) ? [...filter].sort().join("\0") : "";
+    const fallbacks = get(projectIconFallbacksByKeyAtom(filterKey)).get(
+      `${project.environmentId}:${project.id}`,
+    );
     return resolveProjectChipIcon(
       project,
       get(serverEnvironment.configValueAtom(ref.environmentId))?.scratchWorkspaceRoot,

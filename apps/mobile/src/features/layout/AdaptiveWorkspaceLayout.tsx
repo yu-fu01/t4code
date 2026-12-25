@@ -96,11 +96,11 @@ import {
   useWorkspaceTabsSelector,
 } from "./workspace/WorkspaceTabsContext";
 import { HomeListOptionsProvider } from "../home/home-list-options";
-import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "../home/homeThreadList";
+import { buildHomeProjectScopes, resolveHomeProjectFilterScopes } from "../home/homeThreadList";
 import {
   newTaskDestination,
   newTaskFilteredProject,
-  newTaskListEnvironmentId,
+  newTaskListEnvironmentIds,
 } from "../threads/new-task-project-selection";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
 import { PaneContext } from "../../components/ui/Pane";
@@ -642,12 +642,18 @@ function AdaptiveWorkspaceLayoutContent(
     const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
     const listFilters = saved?.threadListFilters;
     const environments = appAtomRegistry.get(workspaceConnections.environmentsAtom);
-    const listEnvironmentId = newTaskListEnvironmentId(listFilters?.environmentId, environments);
-    const filteredScope = resolveHomeProjectFilterScope(
-      buildHomeProjectScopes({ projects, environmentId: listEnvironmentId, projectGroupingMode }),
+    const listEnvironmentIds = newTaskListEnvironmentIds(listFilters?.environmentIds, environments);
+    const filteredScopes = resolveHomeProjectFilterScopes(
+      buildHomeProjectScopes({
+        projects,
+        environmentIds: listEnvironmentIds,
+        projectGroupingMode,
+      }),
       projects,
-      { selectedProjectKey: listFilters?.projectKey ?? null, projectGroupingMode },
+      { selectedProjectKeys: listFilters?.projectKeys ?? [], projectGroupingMode },
     );
+    const filteredScope = filteredScopes.length === 1 ? filteredScopes[0]! : null;
+    const preferredEnvironmentId = listEnvironmentIds.length === 1 ? listEnvironmentIds[0]! : null;
     const connectedEnvironmentIds = new Set(
       environments
         .filter((environment) => environment.connectionState === "connected")
@@ -661,7 +667,7 @@ function AdaptiveWorkspaceLayoutContent(
       filteredProject: filteredScope
         ? newTaskFilteredProject(
             filteredScope,
-            listEnvironmentId,
+            preferredEnvironmentId,
             connectedEnvironmentIds,
             saved?.lastThreadProject,
           )

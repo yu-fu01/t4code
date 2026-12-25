@@ -566,6 +566,16 @@
   "51bac5d7ec223674": "Tous les environnements",
   "e5680bbaf9f83c44": "Projet",
   "b80b9f86f2172c46": "Tous les projets",
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projet"],
+        "other": [["count"], " projets"]
+      }
+    ]
+  ],
   "265b5694c307f960": "Recherche dans les messages des fils…",
   "0a92a01bc45dbf9e": ["Recherche de « ", ["query"], " » dans les messages."],
   "4fb8f22ba6bb3b31": "Échec de la recherche",
@@ -578,8 +588,10 @@
   "18472ab165b6dce3": ["Aucun fil ne correspond à « ", ["query"], " »."],
   "f398cfc4acb7b80c": ["Aucun fil dans ", ["name"]],
   "474b1f525959ccda": "Choisissez un autre projet ou créez une nouvelle tâche.",
+  "ea8cb9d5db1a164b": "Aucun fil dans les projets sélectionnés",
   "988b9a7158aeaf53": "Aucun fil dans cet environnement",
   "ab2bc227a65b87d3": "Choisissez un autre environnement ou créez une nouvelle tâche.",
+  "0c5380ae74c80dff": "Aucun fil dans les environnements sélectionnés",
   "2451a27fb2dd15e8": "Aucun fil pour l’instant",
   "d9f2653c30769c69": "Créez une tâche pour démarrer une nouvelle session de code.",
   "8b479a8cc85ec5d8": "Rechercher des fils",

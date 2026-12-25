@@ -73,7 +73,7 @@ import {
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
-  resolveHomeProjectFilterScope,
+  resolveHomeProjectFilterScopes,
   sortHomeProjectScopes,
 } from "../home/homeThreadList";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
@@ -222,31 +222,32 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
-  const { options, setSelectedEnvironmentId, setSelectedProjectKey } =
+  const { options, toggleSelectedEnvironmentId, toggleSelectedProjectKey } =
     useHomeListOptions(availableEnvironmentIds);
+  const selectedEnvironmentIdSet = new Set(options.selectedEnvironmentIds);
   const searchEnvironmentIds =
-    options.selectedEnvironmentId === null
+    selectedEnvironmentIdSet.size === 0
       ? workspaceEnvironments
           .filter((environment) => environment.connectionState === "connected")
           .map((environment) => environment.environmentId)
-      : workspaceEnvironments.some(
+      : workspaceEnvironments
+          .filter(
             (environment) =>
-              environment.environmentId === options.selectedEnvironmentId &&
+              selectedEnvironmentIdSet.has(environment.environmentId) &&
               environment.connectionState === "connected",
           )
-        ? [options.selectedEnvironmentId]
-        : [];
+          .map((environment) => environment.environmentId);
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
         {
           projects,
-          environmentId: options.selectedEnvironmentId,
+          environmentIds: options.selectedEnvironmentIds,
           projectGroupingMode: options.projectGroupingMode,
         },
         messages,
       ),
-    [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
+    [projects, options.selectedEnvironmentIds, options.projectGroupingMode, messages],
   );
   const projectFilterOptions = pickableProjectGroups(
     sortHomeProjectScopes({
@@ -278,7 +279,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       ),
     [projectScopes],
   );
-  const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, options);
+  const selectedProjectScopes = useMemo(
+    () => resolveHomeProjectFilterScopes(projectScopes, projects, options),
+    [options, projectScopes, projects],
+  );
+  const selectedProjectKeys = selectedProjectScopes.map((scope) => scope.key);
+  const selectedProjectRefs = useMemo(
+    () =>
+      selectedProjectScopes.length === 0
+        ? null
+        : selectedProjectScopes.flatMap((scope) => scope.projectRefs),
+    [selectedProjectScopes],
+  );
+  const handleProjectToggle = (projectKey: string | null) => {
+    toggleSelectedProjectKey(projectKey, (keys) =>
+      resolveHomeProjectFilterScopes(projectScopes, projects, {
+        selectedProjectKeys: keys,
+        projectGroupingMode: options.projectGroupingMode,
+      }).map((scope) => scope.key),
+    );
+  };
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
   const {
@@ -291,10 +311,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     projects,
     environmentLabelsById,
     environmentIds: searchEnvironmentIds,
-    projectRefs: selectedProjectScope?.projectRefs ?? null,
+    projectRefs: selectedProjectRefs,
     query: props.searchQuery,
   });
-  const selectedProjectKey = selectedProjectScope?.key ?? null;
+  const selectedEnvironmentKey = options.selectedEnvironmentIds.join(",");
+  const selectedProjectKeysKey = selectedProjectKeys.join(",");
   const projectByKey = useMemo(() => {
     const map = new Map<string, EnvironmentProject>();
     for (const project of projects) {
@@ -306,7 +327,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   const listActive = tabActive && props.visible;
-  const settledResetKey = `${options.selectedEnvironmentId ?? "all"}:${selectedProjectKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = `${selectedEnvironmentKey}:${selectedProjectKeysKey}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   const resetSelection = lastSettledResetKey !== settledResetKey;
   if (resetSelection) {
@@ -347,7 +368,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     enabled: boringSidebarEnabled,
     projectScopes,
     threads: launchingThreads,
-    filterScope: selectedProjectScope,
+    filterScopes: selectedProjectScopes,
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
@@ -378,8 +399,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = useThreadList({
     threads: launchingThreads,
     pendingTasks,
-    environmentId: options.selectedEnvironmentId,
-    projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
+    environmentIds: options.selectedEnvironmentIds,
+    projectRefs: selectedProjectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     projectTitleByKey: searchProjectTitleByKey,
@@ -462,8 +483,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       pendingOrder === null &&
       activeNewTask === null &&
       shelfPreferencesLoaded,
-    options.selectedEnvironmentId,
-    selectedProjectKey,
+    selectedEnvironmentKey || null,
+    selectedProjectKeysKey || null,
     () => listRef.current?.getState(),
   );
 
@@ -769,15 +790,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         accessibilityLabel: gt`Search threads`,
       }}
       filter={{
-        customized: options.selectedEnvironmentId !== null || selectedProjectKey !== null,
+        customized: options.selectedEnvironmentIds.length > 0 || selectedProjectKeys.length > 0,
         items: buildHomeListFilterMenuItems(
           {
             environments,
             projects: projectFilterOptions,
-            selectedEnvironmentId: options.selectedEnvironmentId,
-            selectedProjectKey,
-            onEnvironmentChange: setSelectedEnvironmentId,
-            onProjectChange: setSelectedProjectKey,
+            selectedEnvironmentIds: options.selectedEnvironmentIds,
+            selectedProjectKeys,
+            onEnvironmentToggle: toggleSelectedEnvironmentId,
+            onProjectToggle: handleProjectToggle,
             ...(visibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
               : {}),
@@ -815,9 +836,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 : threadSearch.failed
                   ? gt`Couldn't search thread messages`
                   : gt`No matching threads`
-              : selectedProjectScope !== null
-                ? gt`No threads in ${{ project: selectedProjectScope.title }}`
-                : gt`No threads yet`}
+              : selectedProjectScopes.length === 1
+                ? gt`No threads in ${{ project: selectedProjectScopes[0]!.title }}`
+                : selectedProjectScopes.length > 1
+                  ? gt`No threads in the selected projects`
+                  : gt`No threads yet`}
       </Text>
       {showAddEnvironment ? (
         <View className={Platform.OS === "android" ? "self-center" : "px-2"}>

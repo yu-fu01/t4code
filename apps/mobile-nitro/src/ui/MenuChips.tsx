@@ -106,11 +106,13 @@ export function FilterMenuChip(props: {
 function MenuChip(props: { readonly group: FilterGroup }) {
   const { group } = props;
   const selected = group.items.find((item) => item.on);
-  const label = selected?.title ?? group.items[0]?.title ?? "";
+  const label = group.label ?? selected?.title ?? group.items[0]?.title ?? "";
+  const selectionIcon = "selectionIcon" in group ? group.selectionIcon : selected?.systemImage;
   return (
     <FilterMenuChip
       label={label}
-      selectionIcon={selected?.systemImage}
+      active={group.active}
+      selectionIcon={selectionIcon}
       accessibilityTitle={`${group.items[0]?.group ?? ""}: ${label}`}
       items={group.items}
       onSelect={(id) => {
@@ -268,9 +270,11 @@ export function MenuChips(props: {
         ) : (
           <MenuChip
             key={
-              group.items.find((item) => item.on && item.systemImage)?.id ??
-              group.items[0]?.group ??
-              ""
+              "selectionIcon" in group
+                ? `${group.items[0]?.group ?? ""}:${group.selectionIcon ?? ""}`
+                : (group.items.find((item) => item.on && item.systemImage)?.id ??
+                  group.items[0]?.group ??
+                  "")
             }
             group={group}
           />

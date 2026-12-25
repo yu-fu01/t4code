@@ -551,6 +551,16 @@
   "51bac5d7ec223674": "All environments",
   "e5680bbaf9f83c44": "Project",
   "b80b9f86f2172c46": "All projects",
+  "2efc3a752cd1f1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " project"],
+        "other": [["count"], " projects"]
+      }
+    ]
+  ],
   "265b5694c307f960": "Searching thread messages…",
   "0a92a01bc45dbf9e": ["Looking for \"", ["query"], "\" in messages."],
   "4fb8f22ba6bb3b31": "Search failed",
@@ -563,8 +573,10 @@
   "18472ab165b6dce3": ["No threads matching \"", ["query"], "\"."],
   "f398cfc4acb7b80c": ["No threads in ", ["name"]],
   "474b1f525959ccda": "Choose another project or create a new task.",
+  "ea8cb9d5db1a164b": "No threads in the selected projects",
   "988b9a7158aeaf53": "No threads in this environment",
   "ab2bc227a65b87d3": "Choose another environment or create a new task.",
+  "0c5380ae74c80dff": "No threads in the selected environments",
   "2451a27fb2dd15e8": "No threads yet",
   "d9f2653c30769c69": "Create a task to start a new coding session.",
   "8b479a8cc85ec5d8": "Search threads",

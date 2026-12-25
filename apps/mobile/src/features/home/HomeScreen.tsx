@@ -116,7 +116,7 @@ import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
-  findHomeProjectScope,
+  resolveHomeProjectFilterScopes,
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
@@ -157,13 +157,14 @@ interface HomeScreenProps {
   >;
   readonly searchActive?: boolean;
   readonly searchQuery: string;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
+  readonly selectedEnvironmentIds: ReadonlyArray<EnvironmentId>;
+  readonly selectedProjectKeys: ReadonlyArray<string>;
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
+  readonly onEnvironmentToggle: (environmentId: EnvironmentId | null) => void;
+  readonly onProjectToggle: (projectKey: string | null) => void;
+  readonly onResetFilters?: () => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
@@ -306,18 +307,22 @@ export function HomeScreen(props: HomeScreenProps) {
     24,
     workspace?.bottomClearance ?? 0,
   );
+  const selectedEnvironmentIdSet = useMemo(
+    () => new Set(props.selectedEnvironmentIds),
+    [props.selectedEnvironmentIds],
+  );
   const searchEnvironmentIds =
-    props.selectedEnvironmentId === null
+    selectedEnvironmentIdSet.size === 0
       ? props.environments
           .filter((environment) => environment.connectionState === "connected")
           .map((environment) => environment.environmentId)
-      : props.environments.some(
+      : props.environments
+          .filter(
             (environment) =>
-              environment.environmentId === props.selectedEnvironmentId &&
+              selectedEnvironmentIdSet.has(environment.environmentId) &&
               environment.connectionState === "connected",
           )
-        ? [props.selectedEnvironmentId]
-        : [];
+          .map((environment) => environment.environmentId);
   const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
     if (openSwipeableRef.current !== methods) {
       openSwipeableRef.current?.close();
@@ -394,18 +399,18 @@ export function HomeScreen(props: HomeScreenProps) {
     onScrollBeginDrag: handleScrollBeginDrag,
   });
 
-  const { projects, selectedEnvironmentId, projectGroupingMode } = props;
+  const { projects, selectedEnvironmentIds, projectGroupingMode } = props;
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
         {
           projects,
-          environmentId: selectedEnvironmentId,
+          environmentIds: selectedEnvironmentIds,
           projectGroupingMode,
         },
         m,
       ),
-    [projects, selectedEnvironmentId, projectGroupingMode, m],
+    [projects, selectedEnvironmentIds, projectGroupingMode, m],
   );
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -419,11 +424,22 @@ export function HomeScreen(props: HomeScreenProps) {
     return map;
   })();
 
-  const projectScopeKey = props.selectedProjectKey;
   // An archived project's filter reads as all projects, matching the filter menu.
-  const scopedProjectGroup = findHomeProjectScope(
-    pickableProjectGroups(projectScopes),
-    projectScopeKey,
+  const scopedProjectGroups = useMemo(
+    () =>
+      resolveHomeProjectFilterScopes(projectScopes, projects, {
+        selectedProjectKeys: props.selectedProjectKeys,
+        projectGroupingMode,
+      }),
+    [projectScopes, projects, props.selectedProjectKeys, projectGroupingMode],
+  );
+  const scopedProjectKeysKey = scopedProjectGroups.map((scope) => scope.key).join(",");
+  const scopedProjectRefs = useMemo(
+    () =>
+      scopedProjectGroups.length === 0
+        ? null
+        : scopedProjectGroups.flatMap((scope) => scope.projectRefs),
+    [scopedProjectGroups],
   );
   const projectTitleByProjectKey = useMemo(
     () =>
@@ -451,7 +467,7 @@ export function HomeScreen(props: HomeScreenProps) {
     projects: props.projects,
     environmentLabelsById,
     environmentIds: searchEnvironmentIds,
-    projectRefs: scopedProjectGroup?.projectRefs ?? null,
+    projectRefs: scopedProjectRefs,
     query: props.searchQuery,
   });
   const handleSettleThread = props.onSettleThread;
@@ -467,7 +483,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleUnsettleThread = props.onUnsettleThread;
   const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
-  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${projectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
+  const selectedEnvironmentKey = selectedEnvironmentIds.join(",");
+  const settledResetKey = `${selectedEnvironmentKey}:${scopedProjectKeysKey}:${props.searchQuery.trim()}`;
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -502,7 +519,7 @@ export function HomeScreen(props: HomeScreenProps) {
     enabled: boringSidebarEnabled,
     projectScopes,
     threads: props.threads,
-    filterScope: scopedProjectGroup,
+    filterScopes: scopedProjectGroups,
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
@@ -534,8 +551,8 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadList({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
-    environmentId: props.selectedEnvironmentId,
-    projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
+    environmentIds: selectedEnvironmentIds,
+    projectRefs: scopedProjectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     projectTitleByKey: searchProjectTitleByKey,
@@ -610,7 +627,7 @@ export function HomeScreen(props: HomeScreenProps) {
     threadListLayout.settledCount > 0 ||
     (boringSidebarEnabled &&
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
-        scopedProjectGroup !== null ||
+        scopedProjectGroups.length > 0 ||
         (threadListLayout.projectFolders?.length ?? 0) > 0));
   const listPaddingBottom = Math.max(
     noticeClearance,
@@ -649,8 +666,8 @@ export function HomeScreen(props: HomeScreenProps) {
       pendingOrder === null &&
       activeNewTask === null &&
       shelfPreferencesLoaded,
-    props.selectedEnvironmentId,
-    scopedProjectGroup?.key ?? null,
+    selectedEnvironmentKey || null,
+    scopedProjectKeysKey || null,
     () => listRef.current?.getState(),
   );
   useThreadJumpShortcuts(threadListItems, selectThread, props.onSelectPendingTask);
@@ -906,9 +923,9 @@ export function HomeScreen(props: HomeScreenProps) {
     return holdsLaunchSplash ? holdLaunchSplashForHomeRows() : undefined;
   }, [holdsLaunchSplash]);
   const selectedEnvironmentLabel =
-    props.selectedEnvironmentId === null
-      ? null
-      : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
+    selectedEnvironmentIds.length === 1
+      ? (environmentLabelsById.get(selectedEnvironmentIds[0]!) ?? "this environment")
+      : null;
   const discovering = useAtomValue(
     relayEnvironmentDiscovery.stateValueAtom,
     (state) => !props.catalogState.hasConnections && state.refreshing,
@@ -1015,10 +1032,11 @@ export function HomeScreen(props: HomeScreenProps) {
             key: scope.key,
             label: scope.title,
           }))}
-          selectedEnvironmentId={props.selectedEnvironmentId}
-          selectedProjectKey={props.selectedProjectKey}
-          onEnvironmentChange={props.onEnvironmentChange}
-          onProjectChange={props.onProjectChange}
+          selectedEnvironmentIds={selectedEnvironmentIds}
+          selectedProjectKeys={props.selectedProjectKeys}
+          onEnvironmentToggle={props.onEnvironmentToggle}
+          onProjectToggle={props.onProjectToggle}
+          onResetFilters={props.onResetFilters}
           selectionActive={selectionMode}
           onToggleSelectionMode={
             visibleThreads.length > 0 || selectionMode
@@ -1049,15 +1067,27 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`No threads matching "${{ query: props.searchQuery }}".`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
-    ) : scopedProjectGroup !== null ? (
+    ) : scopedProjectGroups.length === 1 ? (
       <EmptyState
-        title={gt`No threads in ${{ name: scopedProjectGroup.title }}`}
+        title={gt`No threads in ${{ name: scopedProjectGroups[0]!.title }}`}
+        detail={gt`Choose another project or create a new task.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : scopedProjectGroups.length > 1 ? (
+      <EmptyState
+        title={gt`No threads in the selected projects`}
         detail={gt`Choose another project or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : selectedEnvironmentLabel ? (
       <EmptyState
         title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}
+        detail={gt`Choose another environment or create a new task.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
+    ) : selectedEnvironmentIds.length > 1 ? (
+      <EmptyState
+        title={gt`No threads in the selected environments`}
         detail={gt`Choose another environment or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />

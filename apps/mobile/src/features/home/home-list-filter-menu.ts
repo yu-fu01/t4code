@@ -48,14 +48,16 @@ export function buildHomeListFilterMenuItems(
   props: {
     readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
     readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-    readonly selectedEnvironmentId: EnvironmentId | null;
-    readonly selectedProjectKey: string | null;
-    readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-    readonly onProjectChange: (projectKey: string | null) => void;
+    readonly selectedEnvironmentIds: ReadonlyArray<EnvironmentId>;
+    readonly selectedProjectKeys: ReadonlyArray<string>;
+    readonly onEnvironmentToggle: (environmentId: EnvironmentId | null) => void;
+    readonly onProjectToggle: (projectKey: string | null) => void;
     readonly onSelectThreads?: () => void;
   },
   resolve: MessageResolver = mSource,
 ): AppBarMenuItem[] {
+  const selectedEnvironmentSet = new Set(props.selectedEnvironmentIds);
+  const selectedProjectSet = new Set(props.selectedProjectKeys);
   const items: AppBarMenuItem[] = [
     ...(props.onSelectThreads
       ? [
@@ -74,15 +76,15 @@ export function buildHomeListFilterMenuItems(
         {
           id: "all-environments",
           title: resolve(msg("All environments")),
-          selected: props.selectedEnvironmentId === null,
-          onPress: () => props.onEnvironmentChange(null),
+          selected: selectedEnvironmentSet.size === 0,
+          onPress: () => props.onEnvironmentToggle(null),
         },
         ...props.environments.map((environment) => ({
           id: `environment:${environment.environmentId}`,
           title: environment.label,
           icon: environment.icon,
-          selected: props.selectedEnvironmentId === environment.environmentId,
-          onPress: () => props.onEnvironmentChange(environment.environmentId),
+          selected: selectedEnvironmentSet.has(environment.environmentId),
+          onPress: () => props.onEnvironmentToggle(environment.environmentId),
         })),
       ],
     },
@@ -96,14 +98,14 @@ export function buildHomeListFilterMenuItems(
         {
           id: "project:all",
           title: resolve(msg("All projects")),
-          selected: props.selectedProjectKey === null,
-          onPress: () => props.onProjectChange(null),
+          selected: selectedProjectSet.size === 0,
+          onPress: () => props.onProjectToggle(null),
         },
         ...props.projects.map((project) => ({
           id: `project:${project.key}`,
           title: project.label,
-          selected: props.selectedProjectKey === project.key,
-          onPress: () => props.onProjectChange(project.key),
+          selected: selectedProjectSet.has(project.key),
+          onPress: () => props.onProjectToggle(project.key),
         })),
       ],
     });

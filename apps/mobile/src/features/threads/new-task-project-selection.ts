@@ -227,6 +227,23 @@ export function newTaskFilteredProject(
   return project && { environmentId: project.environmentId, projectId: project.id };
 }
 
+/** The thread list's environment filter as the list reads it: removed or disabled hosts are dropped. */
+export function newTaskListEnvironmentIds(
+  environmentIds: ReadonlyArray<EnvironmentId> | null | undefined,
+  environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly isEnabled: boolean;
+  }>,
+): ReadonlyArray<EnvironmentId> {
+  if (!environmentIds || environmentIds.length === 0) return [];
+  const enabledIds = new Set(
+    environments
+      .filter((environment) => environment.isEnabled)
+      .map((environment) => environment.environmentId),
+  );
+  return environmentIds.filter((id) => enabledIds.has(id));
+}
+
 /** The thread list's environment filter as the list reads it: a removed or disabled host's reads as all. */
 export function newTaskListEnvironmentId(
   environmentId: EnvironmentId | null | undefined,
