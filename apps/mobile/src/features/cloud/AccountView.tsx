@@ -14,7 +14,13 @@ import { useSelfHostedAuth } from "./selfHostedAuth";
 import { T3ConnectProfilePage } from "./T3ConnectProfilePage";
 import { ConnectionFormField } from "../connection/ConnectionFormField";
 
-export function AccountView({ onClose }: { readonly onClose: () => void }) {
+export function AccountView({
+  onClose,
+  headerPresentation = "inline",
+}: {
+  readonly onClose: () => void;
+  readonly headerPresentation?: "native" | "inline";
+}) {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
@@ -86,7 +92,7 @@ export function AccountView({ onClose }: { readonly onClose: () => void }) {
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader presentation="inline" title={gt`T4 Connect`} onClose={onClose} />
+      <SheetHeader presentation={headerPresentation} title={gt`T4 Connect`} onClose={onClose} />
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: 16,

@@ -18,5 +18,7 @@ export function AccountSheetHost() {
 
 export function AccountRouteScreen() {
   const navigation = useNavigation();
-  return hasCloudPublicConfig() ? <AccountView onClose={() => navigation.goBack()} /> : null;
+  return hasCloudPublicConfig() ? (
+    <AccountView headerPresentation="native" onClose={() => navigation.goBack()} />
+  ) : null;
 }
