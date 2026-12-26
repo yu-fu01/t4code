@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import { HttpServerRequest } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 function firstHeader(value: string | undefined): string | undefined {
   if (!value) return undefined;

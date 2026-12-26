@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off extendsNativeError:off globalFetch:off
+// oxlint-disable effecttsgo/global-timers -- Self-hosted relay/auth module runs directly on standard Node/Web APIs outside Effect runtime.
 import type * as NodeWS from "@effect/platform-node/NodeWS";
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 

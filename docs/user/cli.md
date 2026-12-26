@@ -27,11 +27,11 @@ See [Install T4 Code](./install.md#command-line) for installation (`curl -fsSL h
 
 ## Threads, projects, and workflows
 
-| Command       | Description                                                                                                                                                                                                                |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `t4 thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `t4 project`  | Manage projects on the host (e.g. `t4 project add <path> --track <folder>`).                                                                                                                                               |
-| `t4 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                     |
+| Command       | Description                                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `t4 thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
+| `t4 project`  | Manage projects on the host (e.g. `t4 project add <path> --track <folder>`).                                                                                                                                                                     |
+| `t4 workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                           |
 
 ## Environments, auth, themes, and policy
 
@@ -40,7 +40,7 @@ See [Install T4 Code](./install.md#command-line) for installation (`curl -fsSL h
 | `t4 environment` | Name this environment on every device (`t4 environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
 | `t4 auth`        | Manage pairing codes, sessions, and T4 Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                |
 | `t4 theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                   |
-| `t4 policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                             |
+| `t4 policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                               |
 
 ## Diagnostics and maintenance
 

@@ -1,13 +1,11 @@
 // oxlint-disable effecttsgo/global-timers -- Promise-based wait used from React handlers, outside an Effect runtime.
+import type { CommandId, MessageId, RunAttemptId } from "@t3tools/contracts/baseSchemas";
 import {
   findProviderHandoffAtRewindBoundary,
-  type CommandId,
-  type MessageId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RunStatus,
-  type RunAttemptId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { msg, type M } from "gt-i18n";
 
 import type { ThreadStructure } from "./models.ts";

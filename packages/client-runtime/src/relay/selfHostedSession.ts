@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/global-date -- Self-hosted relay/auth module runs directly on standard Node/Web APIs outside Effect runtime.
 import type {
   SelfHostedRelayChangePasswordRequest,
   SelfHostedRelayCreateUserRequest,
@@ -7,7 +7,6 @@ import type {
   SelfHostedRelayUser,
 } from "@t3tools/contracts/relay";
 import { parseRelayServerUrlInput } from "@t3tools/shared/relayUrl";
-// @effect-diagnostics globalDate:off
 import type { CloudAccountSource } from "./cloudAccountService.ts";
 import {
   changeSelfHostedPassword,

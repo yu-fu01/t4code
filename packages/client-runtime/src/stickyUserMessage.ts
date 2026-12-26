@@ -1,11 +1,11 @@
-import {
-  type ChatAttachment,
-  type GuestMessageAttribution,
-  isThreadMoveMessage,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type ScheduledTaskId,
-} from "@t3tools/contracts";
+import type { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { GuestMessageAttribution } from "@t3tools/contracts/composerContext";
+import type {
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+} from "@t3tools/contracts/orchestrationV2";
+import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";

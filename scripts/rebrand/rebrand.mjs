@@ -32,7 +32,7 @@ const EXCLUDED = [
 ];
 
 const CLI_SUBCOMMANDS =
-  "acp-mcp-bridge|acp-mcp-call|app|auth|browser|connect|doctor|environment|feedback|hooks|install|issue|pair|policy|project|serve|service|session|settings|setup|status|theme|thread|trace|triage|uninstall|up|update|workflow";
+  "acp-mcp-bridge|acp-mcp-call|app|auth|browser|connect|doctor|environment|feedback|hooks|install|issue|pair|policy|project|serve|service|session|settings|setup|status|theme|thread|trace|triage|uninstall|up|update|usage|workflow";
 
 // Order matters: specific identifiers before the generic brand rule.
 const RULES = [

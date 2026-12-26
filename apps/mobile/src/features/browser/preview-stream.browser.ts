@@ -152,6 +152,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     lastY: number;
     mode: "pending" | "pan" | "scroll";
     startedWithControl: boolean;
+    readonly startedInPage: boolean;
   } | null = null;
   let lastTap: {
     time: number;
@@ -473,6 +474,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (activeTouches.size === 1) {
       const hasControl = control?.controller === "you";
+      const point = pagePoint(event.clientX, event.clientY, false);
       touch = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -481,13 +483,9 @@ export function start(configuration: PreviewStreamConfiguration) {
         lastY: event.clientY,
         mode: "pending",
         startedWithControl: hasControl,
+        startedInPage: point !== null,
       };
-      if (!hasControl) {
-        probe = null;
-        return;
-      }
-      const point = pagePoint(event.clientX, event.clientY, false);
-      if (!point) {
+      if (!hasControl || !point) {
         probe = null;
         return;
       }
@@ -652,6 +650,7 @@ export function start(configuration: PreviewStreamConfiguration) {
           lastY: remaining[1].y,
           mode: "pan",
           startedWithControl: false,
+          startedInPage: false,
         };
         return;
       }
@@ -670,9 +669,14 @@ export function start(configuration: PreviewStreamConfiguration) {
       );
     }
     const answered = probe;
+    // A release can land past the slop with no pointermove before it.
+    const moved =
+      Math.hypot(event.clientX - ended.startX, event.clientY - ended.startY) >= TAP_SLOP_PX;
     if (
       cancelled ||
       ended.mode !== "pending" ||
+      moved ||
+      !ended.startedInPage ||
       !ended.startedWithControl ||
       control?.controller !== "you"
     ) {

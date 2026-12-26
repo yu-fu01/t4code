@@ -4,7 +4,8 @@ import { parseChecksums } from "@t3tools/shared/cliRelease";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { getMessages, msg } from "gt-react-native";
 import { AppState, Platform } from "react-native";
 

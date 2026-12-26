@@ -6,14 +6,13 @@ import {
   findRevertCheckpoint,
   waitForThreadRewind,
 } from "@t3tools/client-runtime/state/thread-rewind";
+import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
-  CommandId,
-  type MessageId,
-  type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { getMessages, msg } from "gt-react-native";
 

@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as Option from "effect/Option";
-import { HttpServerRequest } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import { publicRequestBaseUrl, publicRequestUrl, requestUrl } from "./requestUrl.ts";
 

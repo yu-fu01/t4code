@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off extendsNativeError:off globalFetch:off
-
 export function renderAdminUiHtml(): string {
   return `<!doctype html>
 <html lang="zh-CN">

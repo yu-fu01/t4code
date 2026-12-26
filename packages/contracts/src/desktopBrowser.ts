@@ -27,6 +27,8 @@ export const DesktopBrowserEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("shown"), ...TabKey, shown: Schema.Boolean }),
   /** Whether the desktop host can composite frames (false while locked or suspended). */
   Schema.Struct({ type: Schema.Literal("displayState"), canPaint: Schema.Boolean }),
+  /** The desktop app's own recorder, which can film a tab that is not on screen, started or stopped. */
+  Schema.Struct({ type: Schema.Literal("recording"), ...TabKey, recording: Schema.Boolean }),
 ]);
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 

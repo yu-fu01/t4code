@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off extendsNativeError:off globalFetch:off
+// oxlint-disable effecttsgo/node-builtin-import -- Self-hosted relay/auth module runs directly on standard Node/Web APIs outside Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import { describe, expect, it } from "vite-plus/test";
 import { createFcmSender } from "./fcm.ts";

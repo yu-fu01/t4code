@@ -204,6 +204,26 @@ describe("parseAppLink", () => {
     expect(parseAppLink("t3nitro://workflows/env")).toBeNull();
     expect(parseAppLink("t3nitro://pull-requests/env/proj/repo/abc")).toBeNull();
     expect(parseAppLink("t4code://settings/constructor")).toBeNull();
+    expect(parseAppLink("t4code://settings/voice/advanced/extra")).toBeNull();
+    expect(parseAppLink("t4code://settings/voice/other")).toBeNull();
+    expect(parseAppLink("t4code://new/other")).toBeNull();
+    expect(parseAppLink("t4code://new/project/extra")).toBeNull();
+  });
+
+  it("maps classic thread-preferences, voice/advanced, and new/project links", () => {
+    expect(parseAppLink("t4code://settings/thread-preferences")).toEqual({
+      kind: "settings",
+      screen: { name: "ServerSettings", page: "threads" },
+    });
+    expect(parseAppLink("https://app.t4code.example/settings/voice/advanced")).toEqual({
+      kind: "settings",
+      screen: { name: "VoiceAdvanced" },
+    });
+    expect(parseAppLink("t4code://new/project")).toEqual({ kind: "new-chat" });
+    expect(parseAppLink("https://app.t4code.example/new/project?prompt=Start+app")).toEqual({
+      kind: "new-chat",
+      promptSearch: "prompt=Start+app",
+    });
   });
 });
 

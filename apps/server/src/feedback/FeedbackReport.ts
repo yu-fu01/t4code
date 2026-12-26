@@ -1,4 +1,4 @@
-import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
+import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts/agentFeedback";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -72,7 +72,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-  "Agent feedback is off. Turn it on in T4 Code under Settings > Labs, then try again.";
+  "Agent feedback is off. Turn it on in T4 Code under Settings > Maintenance, then try again.";
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -173,6 +173,12 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t4 thread send",
   "t4 thread show",
   "t4 thread configure",
+  "t4 thread settle",
+  "t4 thread unsettle",
+  "t4 usage",
+  "t4 usage limits",
+  "t4 usage tokens",
+  "t4 usage cost",
   "t4 feedback",
   "t4 feedback list",
   "t4 workflow",
@@ -212,6 +218,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t4 policy check",
   "t4 policy templates",
   "t4 policy settings",
+  "t4 policy sign",
   "t4 triage",
   "t4 connect",
   "t4 connect link",

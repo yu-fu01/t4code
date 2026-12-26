@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalFetch:off
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadRelayServerConfig } from "../../../../apps/relay/src/config.ts";
 import { createRelayServer, type RunningRelayServer } from "../../../../apps/relay/src/server.ts";

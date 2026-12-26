@@ -1,4 +1,4 @@
-// @effect-diagnostics extendsNativeError:off globalTimers:off globalFetch:off
+// oxlint-disable effecttsgo/extends-native-error, effecttsgo/global-timers -- Self-hosted relay/auth module runs directly on standard Node/Web APIs outside Effect runtime.
 import type {
   SelfHostedRelayChangePasswordRequest,
   SelfHostedRelayCreateUserRequest,

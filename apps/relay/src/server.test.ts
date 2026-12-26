@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off extendsNativeError:off globalFetch:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-fetch -- Self-hosted relay/auth module runs directly on standard Node/Web APIs outside Effect runtime.
 // oxlint-disable t3code/no-wall-clock-in-tests -- integration tests verify live EdDSA/DPoP JWT expiry against real relay clock
 import * as NodeCrypto from "node:crypto";
 import * as NodeWS from "@effect/platform-node/NodeWS";
