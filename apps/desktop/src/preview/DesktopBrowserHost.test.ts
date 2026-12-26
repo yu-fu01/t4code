@@ -1205,4 +1205,35 @@ describe("DesktopBrowserHost", () => {
         expect(debuggee.methods).not.toContain("Page.handleJavaScriptDialog");
       }).pipe(Effect.scoped),
   );
+
+  it.effect("emits displayState changes and replays non-painting state to a new backend", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.make;
+      const seen: Array<boolean> = [];
+      yield* host.events.pipe(
+        Stream.map((line) => decodeEvent(new TextDecoder().decode(line))),
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            if (event.type === "displayState") seen.push(event.canPaint);
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      yield* Effect.yieldNow;
+
+      host.setCanPaint(true);
+      host.setCanPaint(false);
+      host.setCanPaint(false);
+      yield* Effect.yieldNow;
+      expect(seen).toEqual([false]);
+
+      // A reconnecting backend immediately learns that the display cannot paint.
+      const reconnected = yield* takeEvents(host, 1);
+      expect(reconnected).toEqual([{ type: "displayState", canPaint: false }]);
+
+      host.setCanPaint(true);
+      yield* Effect.yieldNow;
+      expect(seen.at(-1)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
 });

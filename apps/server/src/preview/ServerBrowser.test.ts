@@ -377,6 +377,7 @@ let contextFailure: Error | null = null;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
 let desktopRendersNext = false;
+let desktopCanPaint = true;
 let desktopPageUrl = "about:blank";
 /** Replaces the answer to the desktop page's size reads. */
 let desktopSizeAnswer: (() => Promise<Record<string, unknown>>) | null = null;
@@ -431,6 +432,7 @@ const dependencies = Layer.mergeAll(
   PreviewBrowser.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   Layer.succeed(DesktopChannel.DesktopBrowserChannel, {
     available: true,
+    canPaint: Effect.sync(() => desktopCanPaint),
     awaitAttached: (key) => Effect.sync(() => desktopRenders(key.tabId)),
     detached: Stream.callback<{ threadId: string; tabId: string }>((queue) =>
       Effect.acquireRelease(
@@ -549,6 +551,7 @@ beforeEach(() => {
   desktopTabs.clear();
   shownDesktopTabs.clear();
   desktopRendersNext = false;
+  desktopCanPaint = true;
   desktopPageUrl = "about:blank";
   desktopSizeAnswer = null;
   desktopDetachReady = Promise.withResolvers<void>();
@@ -4134,6 +4137,117 @@ it.live(
           .pipe(Effect.flip);
         expect(JSON.stringify(failure)).not.toContain("page.evaluate: Target crashed");
         expect(JSON.stringify(failure)).toMatch(/recorder|encoder/i);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect("opens directly in headless Chromium when the desktop display cannot paint", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const manager = yield* Manager.PreviewManager;
+      desktopRendersNext = true;
+      desktopCanPaint = false;
+
+      const opened = yield* manager.open({
+        threadId: scope.thread.threadId,
+        runtime: "server",
+        url: "https://example.com/screen-off",
+      });
+      yield* browser.attachViewer(viewerInput(opened.tabId, true));
+
+      expect(desktopConnections).toHaveLength(0);
+      expect(contexts).toHaveLength(1);
+      expect(contexts[0]!.page.goto).toHaveBeenCalledWith(
+        "https://example.com/screen-off",
+        expect.anything(),
+      );
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions.find((session) => session.tabId === opened.tabId)?.headless).toBe(true);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "migrates an existing desktop tab to headless when the display turns off before viewing",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        desktopRendersNext = true;
+        desktopPageUrl = "https://example.com/existing-desktop";
+
+        const opened = yield* manager.open({
+          threadId: scope.thread.threadId,
+          runtime: "server",
+          url: "https://example.com/existing-desktop",
+        });
+        // Establish the desktop tab while the display is still on.
+        const initialViewer = yield* browser.attachViewer(viewerInput(opened.tabId, false));
+        expect(desktopConnections).toHaveLength(1);
+        expect(contexts).toHaveLength(0);
+
+        // Display turns off; a new remote viewer migrates the tab to headless at the same URL.
+        desktopCanPaint = false;
+        yield* browser.attachViewer(viewerInput(opened.tabId, true));
+
+        expect(contexts).toHaveLength(1);
+        expect(contexts[0]!.page.goto).toHaveBeenCalledWith(
+          "https://example.com/existing-desktop",
+          expect.anything(),
+        );
+        const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+        expect(sessions.find((session) => session.tabId === opened.tabId)?.headless).toBe(true);
+
+        const items = yield* Queue.takeAll(initialViewer.output);
+        expect(items.some((item) => item._tag === "reconnect")).toBe(true);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "falls back to headless Chromium when a desktop tab produces no frames for a viewer",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        desktopRendersNext = true;
+        desktopPageUrl = "https://example.com/stalled-desktop";
+        // Keep the desktop tab's initial still hung so zero frames arrive.
+        heldStill = () => new Promise<void>(() => {});
+
+        const opened = yield* manager.open({
+          threadId: scope.thread.threadId,
+          runtime: "server",
+          url: "https://example.com/stalled-desktop",
+        });
+        const viewer = yield* browser.attachViewer(viewerInput(opened.tabId, true));
+        expect(desktopConnections).toHaveLength(1);
+        expect(contexts).toHaveLength(0);
+
+        // Advance past the desktop first-frame stall window while the desktop still stays hung.
+        yield* TestClock.adjust("4 seconds");
+
+        // Drain until the stalled viewer receives the reconnect signal.
+        let reconnected = false;
+        for (let i = 0; i < 10 && !reconnected; i++) {
+          const item = yield* Queue.take(viewer.output);
+          if (item._tag === "reconnect") reconnected = true;
+        }
+        expect(reconnected).toBe(true);
+
+        // Reconnecting attaches to the headless replacement loaded at the same URL.
+        heldStill = null;
+        yield* browser.attachViewer(viewerInput(opened.tabId, true));
+        expect(contexts).toHaveLength(1);
+        expect(contexts[0]!.page.goto).toHaveBeenCalledWith(
+          "https://example.com/stalled-desktop",
+          expect.anything(),
+        );
+        const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+        expect(sessions.find((session) => session.tabId === opened.tabId)?.headless).toBe(true);
       }),
     ).pipe(Effect.provide(layer)),
 );

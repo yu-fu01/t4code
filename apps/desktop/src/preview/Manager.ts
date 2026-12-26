@@ -66,6 +66,7 @@ import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import {
@@ -4275,6 +4276,32 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const browserSession = yield* BrowserSession.BrowserSession;
   const browserHost = yield* DesktopBrowserHost.DesktopBrowserHost;
+  const powerMonitor = yield* Effect.serviceOption(ElectronPowerMonitor.ElectronPowerMonitor);
+  if (Option.isSome(powerMonitor)) {
+    const monitor = powerMonitor.value;
+    let locked =
+      (yield* monitor.getSystemIdleState(60).pipe(Effect.orElseSucceed(() => "active"))) ===
+      "locked";
+    let suspended = false;
+    const syncCanPaint = () => browserHost.setCanPaint(!locked && !suspended);
+    syncCanPaint();
+    yield* monitor.onSimpleEvent("lock-screen", () => {
+      locked = true;
+      syncCanPaint();
+    });
+    yield* monitor.onSimpleEvent("unlock-screen", () => {
+      locked = false;
+      syncCanPaint();
+    });
+    yield* monitor.onSimpleEvent("suspend", () => {
+      suspended = true;
+      syncCanPaint();
+    });
+    yield* monitor.onSimpleEvent("resume", () => {
+      suspended = false;
+      syncCanPaint();
+    });
+  }
   const passkeys = yield* PreviewPasskeys.PreviewPasskeys;
   const downloadSessions = new WeakSet<Electron.Session>();
   const fileSystem = yield* FileSystem.FileSystem;

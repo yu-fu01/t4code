@@ -222,6 +222,8 @@ export class DesktopBrowserHost extends Context.Service<
     readonly loadFailed: (key: DesktopBrowserTabKey, failure: PreviewAutomationLoadError) => void;
     readonly isShown: (key: DesktopBrowserTabKey) => boolean;
     readonly setShown: (key: DesktopBrowserTabKey, shown: boolean | undefined) => void;
+    /** Whether the host desktop display can currently composite frames. */
+    readonly setCanPaint: (canPaint: boolean) => void;
     /** Whether the client draws the guest at full detail while it is captured. */
     readonly setCaptureDrawn: (key: DesktopBrowserTabKey, drawn: boolean | undefined) => void;
     readonly humanStartedDownload: (source: Electron.WebContents) => boolean;
@@ -274,6 +276,7 @@ export const make = Effect.gen(function* () {
   // and the server forgets `shown` on detach, for example while DevTools holds the debugger.
   const shownTabs = new Map<string, boolean>();
   const isShown = (key: DesktopBrowserTabKey) => shownTabs.get(keyOf(key)) === true;
+  let canPaint = true;
   const drawnTabs = new Set<string>();
   const drawWaiters = new Map<string, Set<() => void>>();
   const emit = (event: DesktopBrowserEventType) => runFork(PubSub.publish(outbox, event));
@@ -1013,6 +1016,12 @@ export const make = Effect.gen(function* () {
     if (tabs.get(id)?.stopWaiting === null) emit({ type: "shown", ...key, shown });
   };
 
+  const setCanPaint = (next: boolean) => {
+    if (canPaint === next) return;
+    canPaint = next;
+    emit({ type: "displayState", canPaint });
+  };
+
   const setCaptureDrawn = (key: DesktopBrowserTabKey, drawn: boolean | undefined) => {
     const id = keyOf(key);
     if (!drawn) {
@@ -1069,22 +1078,29 @@ export const make = Effect.gen(function* () {
   const announceAll = Effect.suspend(() => {
     // A new backend: the old one's turns ended without telling us.
     agentTurns.clear();
-    return Effect.forEach(
-      [...tabs.values()],
-      (tab) => {
-        dropRelay(tab);
-        // Announced once its first page is up.
-        if (tab.stopWaiting !== null) return Effect.void;
-        const shown = shownTabs.get(keyOf(tab.key));
-        return PubSub.publish(outbox, { type: "attached", ...tab.key }).pipe(
-          Effect.andThen(
-            shown !== undefined
-              ? PubSub.publish(outbox, { type: "shown", ...tab.key, shown })
-              : Effect.void,
-          ),
-        );
-      },
-      { discard: true },
+    const displayNotice = canPaint
+      ? Effect.void
+      : PubSub.publish(outbox, { type: "displayState", canPaint: false });
+    return displayNotice.pipe(
+      Effect.andThen(
+        Effect.forEach(
+          [...tabs.values()],
+          (tab) => {
+            dropRelay(tab);
+            // Announced once its first page is up.
+            if (tab.stopWaiting !== null) return Effect.void;
+            const shown = shownTabs.get(keyOf(tab.key));
+            return PubSub.publish(outbox, { type: "attached", ...tab.key }).pipe(
+              Effect.andThen(
+                shown !== undefined
+                  ? PubSub.publish(outbox, { type: "shown", ...tab.key, shown })
+                  : Effect.void,
+              ),
+            );
+          },
+          { discard: true },
+        ),
+      ),
     );
   });
 
@@ -1114,6 +1130,7 @@ export const make = Effect.gen(function* () {
     loadFailed,
     isShown,
     setShown,
+    setCanPaint,
     setCaptureDrawn,
     placeDownload,
     humanStartedDownload,

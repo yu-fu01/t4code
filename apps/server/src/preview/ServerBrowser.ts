@@ -63,6 +63,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import { constVoid } from "effect/Function";
 import * as Layer from "effect/Layer";
@@ -141,6 +142,9 @@ const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 // A viewer still is best-effort; a capture Chromium never answers must not hold the capture lock.
 const VIEWER_STILL_TIMEOUT_MS = 2_000;
+// A desktop webview that paints zero frames (e.g. offscreen/DPMS-off/locked display) falls back to
+// headless Chromium well before the client's 10 s no-frame stall alert.
+const DESKTOP_VIEWER_STALL_FALLBACK = "4 seconds";
 const VIEWER_OUTPUT_LIMIT = 64;
 const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
 const RECORDING_BINARY_EXPORT_MIN_BYTES = 8 * 1024 * 1024;
@@ -893,6 +897,75 @@ const make = Effect.gen(function* () {
     await reopening.catch(constVoid);
   };
 
+  const normalizeFallbackUrl = (url: string | undefined): string | null => {
+    if (!url) return null;
+    const trimmed = url.trim();
+    if (
+      trimmed.length === 0 ||
+      trimmed === "about:blank" ||
+      trimmed.startsWith("chrome-error://")
+    ) {
+      return null;
+    }
+    return ServerBrowserPage.withoutDataPayload(trimmed).slice(0, 2048);
+  };
+
+  const snapshotFallbackUrl = (snapshot: PreviewSessionSnapshot): string | null =>
+    snapshot.navStatus._tag === "Idle" ? null : normalizeFallbackUrl(snapshot.navStatus.url);
+
+  // When the host desktop cannot paint (e.g. monitor DPMS off or locked screen), migrate the
+  // tab to headless Chromium so remote viewers keep receiving frames.
+  const fallbackDesktopTabToHeadless = (tab: ServerTab): Promise<ServerTab> => {
+    const key = tabKey(tab.threadId, tab.tabId);
+    const pending = pendingTabs.get(key);
+    if (pending?.promise) return pending.promise;
+    const current = tabs.get(key);
+    if (current && current !== tab) return Promise.resolve(current);
+    if (!tab.desktop || tab.closing) return Promise.resolve(tab);
+    const currentUrl = normalizeFallbackUrl(tab.page.url());
+    const migrating = (async () => {
+      const { sessions } = await runPromise(manager.list({ threadId: tab.threadId }));
+      const existingSnapshot = sessions.find(
+        (session) => session.tabId === tab.tabId && session.runtime === "server",
+      );
+      if (!existingSnapshot) {
+        throw new ServerBrowserTabNotFoundError({ threadId: tab.threadId, tabId: tab.tabId });
+      }
+      const targetUrl = currentUrl ?? snapshotFallbackUrl(existingSnapshot);
+      await runPromise(
+        manager.markHeadless({ threadId: tab.threadId, tabId: tab.tabId }).pipe(Effect.ignore),
+      );
+      if (targetUrl !== null) {
+        await runPromise(
+          manager
+            .reportStatus({
+              threadId: tab.threadId,
+              tabId: tab.tabId,
+              serverControlled: true,
+              navStatus: { _tag: "Loading", url: targetUrl, title: "" },
+              canGoBack: false,
+              canGoForward: false,
+            })
+            .pipe(Effect.ignore),
+        );
+      }
+      dropTab(tab, false, true);
+      const { sessions: refreshed } = await runPromise(manager.list({ threadId: tab.threadId }));
+      const nextSnapshot = refreshed.find(
+        (session) => session.tabId === tab.tabId && session.runtime === "server",
+      );
+      if (!nextSnapshot) {
+        throw new ServerBrowserTabNotFoundError({ threadId: tab.threadId, tabId: tab.tabId });
+      }
+      return createTab(nextSnapshot);
+    })().finally(() => {
+      pendingTabs.delete(key);
+      closedPendingTabs.delete(key);
+    });
+    pendingTabs.set(key, { agentId: tab.control.agentId, promise: migrating });
+    return migrating;
+  };
+
   const dialogStatus = (tab: ServerTab) =>
     tab.dialog
       ? {
@@ -1363,6 +1436,7 @@ const make = Effect.gen(function* () {
     desktopChannel.available && !snapshot.headless
       ? runPromise(
           Effect.gen(function* () {
+            if (!(yield* desktopChannel.canPaint)) return false;
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
             // A reloaded desktop mounts a thread's tabs again only once an event for it arrives,
             // and a renderer still reloading misses events, so repeat it until the wait ends.
@@ -3815,7 +3889,13 @@ const make = Effect.gen(function* () {
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
-    const tab = yield* findTab(input.threadId, input.tabId);
+    let tab = yield* findTab(input.threadId, input.tabId);
+    if (tab.desktop && !(yield* desktopChannel.canPaint)) {
+      tab = yield* Effect.tryPromise({
+        try: () => fallbackDesktopTabToHeadless(tab),
+        catch: (cause) => (isTabNotFound(cause) ? cause : new ServerBrowserLaunchError({ cause })),
+      });
+    }
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
@@ -3856,6 +3936,45 @@ const make = Effect.gen(function* () {
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     let viewerClosed = false;
     let liveFrameGeneration = 0;
+    let receivedFrame = false;
+    let desktopStallFiber: Fiber.Fiber<void> | null = null;
+    const cancelDesktopStallWatch = () => {
+      if (desktopStallFiber === null) return;
+      const fiber = desktopStallFiber;
+      desktopStallFiber = null;
+      runFork(Fiber.interrupt(fiber));
+    };
+    const markFrameDelivered = () => {
+      if (receivedFrame) return;
+      receivedFrame = true;
+      cancelDesktopStallWatch();
+    };
+    const armDesktopStallWatch = () => {
+      if (!tab.desktop || receivedFrame || streamPaused || viewerClosed) return;
+      cancelDesktopStallWatch();
+      const watch = Effect.sleep(DESKTOP_VIEWER_STALL_FALLBACK).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            if (
+              viewerClosed ||
+              streamPaused ||
+              receivedFrame ||
+              !tab.desktop ||
+              tab.closing ||
+              tabs.get(tabKey(tab.threadId, tab.tabId)) !== tab
+            ) {
+              return;
+            }
+            yield* Effect.logWarning(
+              "Desktop preview tab produced no frames for a remote viewer; falling back to headless browser.",
+              { threadId: tab.threadId, tabId: tab.tabId },
+            );
+            yield* Effect.promise(() => fallbackDesktopTabToHeadless(tab).catch(constVoid));
+          }),
+        ),
+      );
+      desktopStallFiber = runFork(watch);
+    };
     let maxWidth = Math.max(1, Math.round(input.maxWidth));
     let maxHeight = Math.max(1, Math.round(input.maxHeight));
     const startScreencast = (scale: number) => {
@@ -3876,6 +3995,7 @@ const make = Effect.gen(function* () {
       return screencastParams;
     };
     const pushFrame = (data: Buffer, ack: Effect.Effect<void>) => {
+      if (data.byteLength > 0) markFrameDelivered();
       if (isDuplicateFrame(data)) {
         runFork(ack);
         return "duplicate" as const;
@@ -4036,6 +4156,7 @@ const make = Effect.gen(function* () {
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         viewerClosed = true;
+        cancelDesktopStallWatch();
         if (settleTimer !== null) clearTimeout(settleTimer);
         settleTimer = null;
       }),
@@ -4088,6 +4209,7 @@ const make = Effect.gen(function* () {
     });
     void broadcastViewport(tab).catch(constVoid);
     if (!streamPaused) {
+      armDesktopStallWatch();
       const generationBeforeStart = liveFrameGeneration;
       yield* Effect.promise(() => startScreencast(1));
       // An idle page does not repaint for a new screencast, so the viewer
@@ -4105,6 +4227,7 @@ const make = Effect.gen(function* () {
           streamGeneration += 1;
           const currentStreamGeneration = streamGeneration;
           if (paused) {
+            cancelDesktopStallWatch();
             if (settleTimer !== null) {
               clearTimeout(settleTimer);
               settleTimer = null;
@@ -4125,6 +4248,7 @@ const make = Effect.gen(function* () {
             return;
           }
           lastFrameData = null;
+          armDesktopStallWatch();
           const generationBeforeStart = liveFrameGeneration;
           await startScreencast(1);
           if (
@@ -4279,7 +4403,8 @@ const make = Effect.gen(function* () {
         if (tabs.has(tabKey(key.threadId, key.tabId))) return;
         const { sessions } = yield* manager.list({ threadId: ThreadId.make(key.threadId) });
         const snapshot = sessions.find(
-          (session) => session.tabId === key.tabId && session.runtime === "server",
+          (session) =>
+            session.tabId === key.tabId && session.runtime === "server" && !session.headless,
         );
         if (snapshot) yield* Effect.promise(() => ensureTab(snapshot).catch(constVoid));
       }).pipe(Effect.ignore),

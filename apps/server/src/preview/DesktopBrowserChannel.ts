@@ -8,9 +8,11 @@ import {
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -35,11 +37,41 @@ export interface DesktopTabKey {
 }
 
 const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}`;
+const DRM_SYSFS_DIR = "/sys/class/drm";
+const DRM_CONNECTOR_PATTERN = /^card\d+-/;
+
+/**
+ * Powered-off Linux monitors stop Wayland/X11 from ticking frame callbacks for Electron webviews.
+ * Returns true when no DRM dpms files exist (virtual/headless Xvfb or containers).
+ */
+export const hasActiveLinuxDisplay = Effect.fn("DesktopBrowserChannel.hasActiveLinuxDisplay")(
+  function* (drmDir: string = DRM_SYSFS_DIR) {
+    const fs = yield* FileSystem.FileSystem;
+    const entries = yield* fs
+      .readDirectory(drmDir)
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    let sawDpms = false;
+    for (const entry of entries) {
+      if (!DRM_CONNECTOR_PATTERN.test(entry)) continue;
+      const dpms = yield* fs.readFileString(`${drmDir}/${entry}/dpms`).pipe(Effect.option);
+      if (Option.isNone(dpms)) continue;
+      sawDpms = true;
+      if (dpms.value.trim().toLowerCase() !== "on") continue;
+      const status = yield* fs
+        .readFileString(`${drmDir}/${entry}/status`)
+        .pipe(Effect.orElseSucceed(() => ""));
+      if (status.trim().toLowerCase() === "connected") return true;
+    }
+    return !sawDpms;
+  },
+);
 
 export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
     readonly available: boolean;
+    /** Whether the host desktop display can currently composite frames for webviews. */
+    readonly canPaint: Effect.Effect<boolean>;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -68,6 +100,7 @@ export class DesktopBrowserChannel extends Context.Service<
 export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(function* <E = never>(
   input: Stream.Stream<Uint8Array, Error>,
   writeLine: (line: string) => Effect.Effect<void, E>,
+  canPaintHost: Effect.Effect<boolean> = Effect.succeed(true),
 ) {
   const changes = yield* PubSub.unbounded<{ key: DesktopTabKey; attached: boolean }>();
   const attachedTabs = new Set<string>();
@@ -77,6 +110,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
+  let desktopCanPaint = true;
 
   const command = (message: DesktopBrowserCommandType) =>
     writeLock.withPermits(1)(
@@ -94,6 +128,10 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "displayState") {
+        desktopCanPaint = event.canPaint;
+        return Effect.void;
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -128,6 +166,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     Effect.catchCause((cause) => Effect.logWarning("desktop browser channel stopped", { cause })),
     Effect.ensuring(
       Effect.sync(() => {
+        desktopCanPaint = true;
         shownTabs.clear();
         loadFailures.clear();
       }),
@@ -201,6 +240,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
 
   return DesktopBrowserChannel.of({
     available: true,
+    canPaint: Effect.suspend(() => (desktopCanPaint ? canPaintHost : Effect.succeed(false))),
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {
@@ -265,6 +305,7 @@ const make = Effect.gen(function* () {
   if (inputFd === undefined || controlFd === undefined) {
     return DesktopBrowserChannel.of({
       available: false,
+      canPaint: Effect.succeed(false),
       awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
         return Effect.succeed(false);
       }),
@@ -293,6 +334,12 @@ const make = Effect.gen(function* () {
     });
   }
 
+  const hostPlatform = yield* HostProcess.Platform;
+  const fs = yield* FileSystem.FileSystem;
+  const canPaintHost =
+    hostPlatform === "linux"
+      ? hasActiveLinuxDisplay().pipe(Effect.provideService(FileSystem.FileSystem, fs))
+      : Effect.succeed(true);
   // Use cancellable socket reads; filesystem pipe reads keep Node alive after scope shutdown.
   const readable = yield* Effect.acquireRelease(
     Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
@@ -305,6 +352,7 @@ const make = Effect.gen(function* () {
       onError: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
     }),
     (line) => writeAllToFileDescriptor(controlFd, Buffer.from(line)),
+    canPaintHost,
   );
 });
 
